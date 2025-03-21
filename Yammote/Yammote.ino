@@ -190,13 +190,6 @@ void postData()
         }
  }
 
-
-void softReset()
-{
-  asm volatile ("  jmp 0");
-}
-
-
 //////////////////////////////////
 //         END FUNCTIONS        //
 //////////////////////////////////
