@@ -14,7 +14,7 @@ https://greiginsydney.com/yammote
 https://yammote.com
 
 References:
-TODO
+https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library
 */
 // Last updated/changed in version 1.0.0:
 char version[6] = "1.0.0";
@@ -23,61 +23,45 @@ char version[6] = "1.0.0";
 //Libraries.
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <SparkFun_ADXL345.h>         // SparkFun ADXL345 Library
 
+ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 
-
-
-IPAddress staticIP(10,10,10,10);                                         // Static IP address (comma delimited)
-IPAddress gateway(10,10,10,1);                                            // Gateway address (comma delimited)
-IPAddress subnet(255,255,255,0);                                          // Netmask address (comma delimited)
-
-
+IPAddress staticIP(10,10,10,10);        // Static IP address (comma delimited)
+IPAddress gateway(10,10,10,1);          // Gateway address (comma delimited)
+IPAddress subnet(255,255,255,0);        // Netmask address (comma delimited)
 
 
 //////////////////////////////////
 //        Pin Definitions       //
 //////////////////////////////////
-
-
-//////////////////////////////////
-//   EEPROM memory allocations  //
-//////////////////////////////////
-
-
-//////////////////////////////////
-//          I2C SETUP           //
-//////////////////////////////////
-#define SLAVE_ADDRESS 0x04
+#define LED_STATUS  9
+#define BUTTON_UP   8
+#define BUTTON_MUTE 7
+#define BUTTON_DOWN 6
+#define INTERRUPT_PIN 2
 
 
 //////////////////////////////////
 //    CONSTANTS  DECLARATION    //
 //////////////////////////////////
-// WiFi settings.
-const char* ssid = "SSID HERE";                                    // Your wifi SSID
-const char* password = "PASSWORD HERE";                                // Your wifi password
-const char* hostname = "yammote";																// Your device hostname
+// My Wi-Fi settings.
+const char* SSID = "SSID HERE";                               // Your wifi SSID
+const char* PASSWORD = "PASSWORD HERE";                       // Your wifi password
+const char* HOSTNAME = "yammote";															// Your device hostname
 // Server.
-const char* serverName = "http://10.10.10.22:80";    // Your Yammy
+const char* SERVERNAME = "http://10.10.10.22:80";             // Your Yammy
+
 
 //////////////////////////////////
 //    VARIABLE DECLARATION      //
 //////////////////////////////////
-volatile bool   SLEEP = false;  //
-volatile bool   ALARM = false;  //
+volatile bool SLEEP        = false;  //
+volatile bool activeFlag   = false;  //
+volatile bool inactiveFlag = false;  //
+volatile bool irqTriggered = false;
 
-// Counter for wifi connect timer
-int wifiCount = 0;
-int httpCount = 0;
 
-// Non volatile  data
-RTC_DATA_ATTR int wifiFails = 0;
-RTC_DATA_ATTR int wifiWorks = -1;
-RTC_DATA_ATTR int http204 = 0;
-RTC_DATA_ATTR int http11 = 0;
-RTC_DATA_ATTR int http1 = 0;
-RTC_DATA_ATTR int totalUptime = 0;
-RTC_DATA_ATTR int prevUptime = 0;
 
 
 //////////////////////////////////
@@ -89,19 +73,71 @@ void setup()
   // Use the Serial monitor to view time/date output
   // LEAVE ALL THE SERIAL LINES COMMENTED-OUT IN PRODUCTION.
   // They're left here for short-term debugging use ONLY
-  //Serial.begin(9600);
-  //Serial.println( F(""));
-  //Serial.println( F("Hello. I've just booted"));
+  Serial.begin(9600);
+  Serial.println( F(""));
+  Serial.println( F("Hello. I've just booted"));
 
-// Set up Blue LED
-  pinMode(LED_BUILTIN, OUTPUT); 
+  pinMode(LED_BUILTIN, OUTPUT); // The on-board User LED
+  pinMode(LED_STATUS,  OUTPUT); // The status LED above the buttons
+  pinMode(BUTTON_UP,   INPUT_PULLDOWN);
+  pinMode(BUTTON_MUTE, INPUT_PULLDOWN);
+  pinMode(BUTTON_DOWN, INPUT_PULLDOWN);
 
-// Connect to Wifi.
-  connectWifi();
+  /* --------------------------------------------------------------*/
+  // Setup the accelerometer. This is straight from the examples:
+  adxl.powerOn();                     // Power on the ADXL345
 
-// Go to sleep 
-  esp_sleep_enable_timer_wakeup(TIME_TO_SLEEP * 1000000);
-  esp_deep_sleep_start();  
+  adxl.setRangeSetting(16);            // Give the range settings
+                                      // Accepted values are 2g, 4g, 8g or 16g
+                                      // Higher Values = Wider Measurement Range
+                                      // Lower Values = Greater Sensitivity
+ 
+  adxl.setActivityXYZ(1, 1, 1);       // Set to activate movement detection in the axes "adxl.setActivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
+  adxl.setActivityThreshold(75);      // 62.5mg per increment   // Set activity   // Inactivity thresholds (0-255)
+ 
+  adxl.setInactivityXYZ(1, 1, 1);     // Set to detect inactivity in all the axes "adxl.setInactivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
+  adxl.setInactivityThreshold(75);    // 62.5mg per increment   // Set inactivity // Inactivity thresholds (0-255)
+  adxl.setTimeInactivity(10);         // How many seconds of no activity is inactive?
+
+  adxl.setTapDetectionOnXYZ(0, 0, 0); // Detect taps in the directions turned ON "adxl.setTapDetectionOnX(X, Y, Z);" (1 == ON, 0 == OFF)
+ 
+  // Set values for what is considered a TAP and what is a DOUBLE TAP (0-255)
+  adxl.setTapThreshold(50);           // 62.5 mg per increment. ("A Value of 0 May Result in Undesirable Behavior")
+  adxl.setTapDuration(0);             // 0 disables tap
+  adxl.setDoubleTapLatency(0);        // 0 disables double tap
+  adxl.setDoubleTapWindow(0);         // 0 disables double tap
+ 
+  // Set values for what is considered FREE FALL (0-255)
+  adxl.setFreeFallThreshold(9);       // (5 - 9) recommended - 62.5mg per increment
+  adxl.setFreeFallDuration(30);       // (20 - 70) recommended - 5ms per increment
+ 
+  // Set ACTIVITY & INACTIVITY to use INT1, and tap/freefall (unused) to INT2 (also unused)
+  adxl.setImportantInterruptMapping(2, 2, 2, 1, 1);     // Sets "adxl.setEveryInterruptMapping(single tap, double tap, free fall, activity, inactivity);" 
+                                                        // Accepts only 1 or 2 values for pins INT1 and INT2. This chooses the pin on the ADXL345 to use for Interrupts.
+                                                        // This library may have a problem using INT2 pin. Default to INT1 pin.
+  
+  // Turn on Interrupts for each mode (1 == ON, 0 == OFF)
+  adxl.InactivityINT(1);
+  adxl.ActivityINT(1);
+  adxl.FreeFallINT(0);
+  adxl.doubleTapINT(0);
+  adxl.singleTapINT(0);
+  
+  //TODO: Set appropriate bandwidth/sample time settings 
+  //TODO: Set appropriate bandwidth/sample time settings 
+  adxl.setLowPower(1);
+  
+  // Connect to Wifi.
+  //connectWifi();
+
+  // Attach Interrupt
+  attachInterrupt(INTERRUPT_PIN, ADXL_ISR, RISING);
+  adxl.getInterruptSource(); // Clear any previously unhandled interrupts 
+
+  // Power on "awake":
+  SLEEP = false;
+  activeFlag = true;
+}
 
 //////////////////////////////////
 //         START FUNCTIONS      //
@@ -126,14 +162,12 @@ void setup()
 void connectWifi()
 {
   // Connect to wifi
-  digitalWrite(LED_BUILTIN,HIGH);
   WiFi.mode(WIFI_STA);
 	WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);		// hostname
-	WiFi.setHostname(hostname);																					// hostname
-  WiFi.begin(ssid, password);
+	WiFi.setHostname(HOSTNAME);																					// hostname
+  WiFi.begin(SSID, PASSWORD;
   WiFi.setTxPower(WIFI_POWER_5dBm);
   WiFi.config(staticIP, gateway, subnet);
-  digitalWrite(LED_BUILTIN,LOW);
 
   // If not connected in 1 second, restart
   while(WiFi.status() != WL_CONNECTED)
@@ -154,32 +188,29 @@ void connectWifi()
     delay(100);
   }
   // Serial.print("\nWifi connected");
-  ++wifiWorks;
 
 }
-
 
 void postData()
 {
   // Data payload
-  String payload  = "&yamValue=" + String(yamValue)
+  //String payload  = "&yamValue=" + String(yamValue)
   
   // Print posted URL
   // Serial.print("\nPOST URL: \t" + String(serverName + payload));
  
   // POST data
-      WiFiClient client;
-      HTTPClient http;
-      http.begin(client, serverName);
-      String httpRequestData = String(payload);  
-      int httpResponseCode = http.POST(httpRequestData);
-      http.end();
+  WiFiClient client;
+  HTTPClient http;
+  http.begin(client, SERVERNAME);
+  String httpRequestData = String(payload);  
+  int httpResponseCode = http.POST(httpRequestData);
+  http.end();
 
   // Check response
-      // Serial.print("\nResponse:\t" + String(httpResponseCode));
-
-      // Increment test counters
-      if (httpResponseCode == 204){
+  // Serial.print("\nResponse:\t" + String(httpResponseCode));
+  // Increment test counters
+      /* if (httpResponseCode == 204){
         ++http204;
         }
       if (httpResponseCode == -1){
@@ -187,7 +218,7 @@ void postData()
         }
       if (httpResponseCode == -11){
         ++http11;
-        }
+        } */
  }
 
 //////////////////////////////////
@@ -199,7 +230,10 @@ void postData()
 //           START ISRs         //
 //////////////////////////////////
 
-
+void ADXL_ISR()
+{
+  irqTriggered = true;
+}
 
 //////////////////////////////////
 //             END ISRs         //
@@ -209,4 +243,63 @@ void postData()
 void loop()
 {
   // loop runs:
+  // - on power-up
+  // - when the accelerometer triggers an interrupt, and then stays looping until an 'INACTIVE' interrupt causes it to sleep
+  // ... otherwise we go back to sleep at the end of the loop and wait for the next interrupt
+  
+  if (irqTriggered == true)
+  {
+    irqTriggered = false;
+    byte interrupts = adxl.getInterruptSource();
+    
+    // Activity
+    if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
+    {
+      activeFlag = true;  //
+      Serial.println( F("WHO MOVED ME?"));
+    }
+
+    // Inactivity
+    if(adxl.triggered(interrupts, ADXL345_INACTIVITY))
+    {
+      inactiveFlag = true;  //
+      Serial.println( F("Ahhh, that's better"));      
+    }
+
+  }
+
+  if (activeFlag == true)
+  {
+    // WAKE UP!
+    SLEEP = false;
+    activeFlag = false;
+    //Serial.println( F("WHO MOVED ME?"));
+  }
+
+  if (inactiveFlag == true)
+  {
+    // Bedtime
+    SLEEP = true;
+    inactiveFlag = false;
+    //Serial.println( F("Ahhh, that's better"));
+  }
+
+  // TODO: read and debounce switches here
+  // TODO: transmit relevant code(s) to the Yammy/destination
+
+  if (SLEEP == true)
+  {
+    // ni ni!
+    // TODO: back to sleep
+    //esp_sleep_enable_timer_wakeup(TIME_TO_SLEEP * 1000000);
+    //esp_deep_sleep_start();  
+    digitalWrite(LED_BUILTIN, true); // LED Off
+    //Serial.println( F("."));
+  }
+  else
+  {
+    digitalWrite(LED_BUILTIN, false); // LED On
+    //Serial.println( F("!"));
+  }
+
 }
