@@ -27,9 +27,10 @@ char version[6] = "1.0.0";
 
 ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 
-IPAddress staticIP(10,10,10,10);        // Static IP address (comma delimited)
-IPAddress gateway(10,10,10,1);          // Gateway address (comma delimited)
-IPAddress subnet(255,255,255,0);        // Netmask address (comma delimited)
+// Un-comment these and where they appear in connectWiFi for static IP:
+// IPAddress staticIP(10,10,10,10);        // Static IP address (comma delimited)
+// IPAddress gateway(10,10,10,1);          // Gateway address (comma delimited)
+// IPAddress subnet(255,255,255,0);        // Netmask address (comma delimited)
 
 
 //////////////////////////////////
@@ -52,6 +53,8 @@ const char* HOSTNAME = "yammote";															// Your device hostname
 // Server.
 const char* SERVERNAME = "http://10.10.10.22:80";             // Your Yammy
 
+const unsigned long switchDebounceThreshold = 50;    // Wait this many milliseconds before deciding if a switch is pressed or released
+const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
 
 //////////////////////////////////
 //    VARIABLE DECLARATION      //
@@ -61,7 +64,12 @@ volatile bool activeFlag   = false;  //
 volatile bool inactiveFlag = false;  //
 volatile bool irqTriggered = false;
 
-
+//There are three pushbuttons, so an array of 3 manages their values and debouncing:
+uint8_t buttonPin[3] = {BUTTON_UP, BUTTON_MUTE, BUTTON_DOWN}; // #defines from earlier
+unsigned long lastDebounceTime[3] = {0, 0, 0};                // The last time the switch's input pin changed value
+bool buttonState[3];                                          // The current reading from the switch's input pin
+bool lastButtonState[3] = {LOW, LOW, LOW};                    // The previous reading from the switch's input pin
+bool buttonPressed[3] = {false, false, false};                // Becomes true when a switch press has been debounced
 
 
 //////////////////////////////////
@@ -124,11 +132,10 @@ void setup()
   adxl.singleTapINT(0);
   
   //TODO: Set appropriate bandwidth/sample time settings 
-  //TODO: Set appropriate bandwidth/sample time settings 
   adxl.setLowPower(1);
   
-  // Connect to Wifi.
-  //connectWifi();
+  // Connect to WiFi.
+  //connectWiFi();
 
   // Attach Interrupt
   attachInterrupt(INTERRUPT_PIN, ADXL_ISR, RISING);
@@ -142,6 +149,44 @@ void setup()
 //////////////////////////////////
 //         START FUNCTIONS      //
 //////////////////////////////////
+
+void readButtons()
+{
+  // Switch debouncing:
+  for (uint8_t i = 0; i < 3; i++)
+  {
+    bool reading = digitalRead(buttonPin[i]);
+    // If the switch changed, due to noise or pressing:
+    if (reading != lastButtonState[i])
+    {
+      // reset the debouncing timer
+      lastDebounceTime[i] = millis();
+    }
+    if ((millis() - lastDebounceTime[i]) > switchDebounceThreshold)
+    {
+      // whatever the reading is, it's been there for longer than the debounce delay, so take it as the actual current state.
+
+      // if the button state has changed:
+      if (reading != buttonState[i])
+      {
+        buttonState[i] = reading;
+        if (buttonState[i] == true)
+        {
+          Serial.println("Button " + String{i} + " pressed = True");
+          buttonPressed[i] = true;
+        }
+        else
+        {
+          Serial.println("Button " + String{i} + " pressed = False");
+          buttonPressed[i] = false;
+        }
+      }
+    }
+    // Save the reading. Next time through the loop, it'll be the lastButtonState:
+    lastButtonState[i] = reading;
+  }
+}
+
 
 /*
  *  Available ESP32 RF power parameters:
@@ -159,54 +204,56 @@ void setup()
     WIFI_POWER_MINUS_1dBm // -1dBm
 */  
 
-void connectWifi()
+void connectWiFi()
 {
   // Connect to wifi
+  int wifiFails = 0;
+
   WiFi.mode(WIFI_STA);
 	WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);		// hostname
 	WiFi.setHostname(HOSTNAME);																					// hostname
-  WiFi.begin(SSID, PASSWORD;
+  WiFi.begin(SSID, PASSWORD);
   WiFi.setTxPower(WIFI_POWER_5dBm);
-  WiFi.config(staticIP, gateway, subnet);
+  // WiFi.config(staticIP, gateway, subnet); // Un-comment for static IP
 
   // If not connected in 1 second, restart
   while(WiFi.status() != WL_CONNECTED)
   {
-    ++wifiCount;
-    if (wifiCount == 10)
+    Serial.println("\nWiFi connection attempt failed");
+    wifiFails++;
+    if (wifiFails >= 4)
       {
-        // Serial.println("\nWifi failed. Rebooting.");
-        ++wifiFails;
         WiFi.disconnect();
         WiFi.mode(WIFI_OFF);
         delay(1000);
         esp_sleep_enable_timer_wakeup(10 * 1000000);
         esp_deep_sleep_start();
       }
-    // Print wifi timer count
-    // Serial.print(".");
     delay(100);
   }
-  // Serial.print("\nWifi connected");
+  Serial.print("\nWiFi connected");
 
 }
 
-void postData()
+void postData(uint8_t button)
 {
+  //button: 0 == UP, 1 == MUTE, 2 == DOWN
+
   // Data payload
   //String payload  = "&yamValue=" + String(yamValue)
   
   // Print posted URL
-  // Serial.print("\nPOST URL: \t" + String(serverName + payload));
+  Serial.println("\nPOSTED button " + String(button));
  
   // POST data
+  /*
   WiFiClient client;
   HTTPClient http;
   http.begin(client, SERVERNAME);
   String httpRequestData = String(payload);  
   int httpResponseCode = http.POST(httpRequestData);
   http.end();
-
+  */
   // Check response
   // Serial.print("\nResponse:\t" + String(httpResponseCode));
   // Increment test counters
@@ -247,25 +294,26 @@ void loop()
   // - when the accelerometer triggers an interrupt, and then stays looping until an 'INACTIVE' interrupt causes it to sleep
   // ... otherwise we go back to sleep at the end of the loop and wait for the next interrupt
   
+  static bool buttonActioned[3] = {false, false, false}; // Set when this code actions a new press of the button, reset when the button is released
+  static uint8_t i;                                // Used when I loop through all three buttons
+  static long startSleep;                          // A timer (counter) that's set to 'now' each time the accelerometer reports inactivity
+
   if (irqTriggered == true)
   {
     irqTriggered = false;
     byte interrupts = adxl.getInterruptSource();
-    
     // Activity
     if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
     {
       activeFlag = true;  //
       Serial.println( F("WHO MOVED ME?"));
     }
-
     // Inactivity
     if(adxl.triggered(interrupts, ADXL345_INACTIVITY))
     {
       inactiveFlag = true;  //
       Serial.println( F("Ahhh, that's better"));      
     }
-
   }
 
   if (activeFlag == true)
@@ -279,26 +327,55 @@ void loop()
   if (inactiveFlag == true)
   {
     // Bedtime
+    startSleep = millis();    // Start the sleep timer
     SLEEP = true;
     inactiveFlag = false;
     //Serial.println( F("Ahhh, that's better"));
   }
 
-  // TODO: read and debounce switches here
-  // TODO: transmit relevant code(s) to the Yammy/destination
+  
+  readButtons(); // Read the buttons
+  for (i = 0; i < 3; i++)
+  {
+    if (buttonPressed[i] == true)
+    {
+      if (buttonActioned[i] == false)
+      {
+        postData(i);
+        buttonActioned[i] = true;
+      }
+    }
+    else
+    {
+      buttonActioned[i] = false;
+    }
+  }
 
   if (SLEEP == true)
   {
     // ni ni!
     // TODO: back to sleep
-    //esp_sleep_enable_timer_wakeup(TIME_TO_SLEEP * 1000000);
-    //esp_deep_sleep_start();  
-    digitalWrite(LED_BUILTIN, true); // LED Off
-    //Serial.println( F("."));
+    if (millis() - startSleep >= delaySleep)
+    {
+      if (WiFi.status() == WL_CONNECTED)
+      {
+        WiFi.disconnect();
+        WiFi.mode(WIFI_OFF);
+      }
+      digitalWrite(LED_BUILTIN, true); // LED Off - only enabled when debugging
+      //Serial.println( F("."));
+      //esp_sleep_enable_timer_wakeup(TIME_TO_SLEEP * 1000000);
+      //esp_deep_sleep_start();  
+    }
   }
   else
   {
-    digitalWrite(LED_BUILTIN, false); // LED On
+    // We're awake. Maintain a WiFi connection
+    if (WiFi.status() != WL_CONNECTED)
+    {
+      connectWiFi();
+    }
+    digitalWrite(LED_BUILTIN, false); // LED On - only enabled when debugging
     //Serial.println( F("!"));
   }
 
