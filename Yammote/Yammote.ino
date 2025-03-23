@@ -62,7 +62,7 @@ const char* volumeUp   = "setVolume?volume=up&step=";
 const char* volumeDown = "setVolume?volume=down&step=";
 const char* volumeStep = "2";
 
-const unsigned long switchDebounceThreshold = 50;    // Wait this many milliseconds before deciding if a switch is pressed or released
+const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if a button is pressed or released
 const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
 
 //////////////////////////////////
@@ -75,10 +75,10 @@ volatile bool irqTriggered = false;
 
 //There are three pushbuttons, so an array of 3 manages their values and debouncing:
 uint8_t buttonPin[3] = {BUTTON_UP, BUTTON_MUTE, BUTTON_DOWN}; // #defines from earlier
-unsigned long lastDebounceTime[3] = {0, 0, 0};                // The last time the switch's input pin changed value
-bool buttonState[3];                                          // The current reading from the switch's input pin
-bool lastButtonState[3] = {LOW, LOW, LOW};                    // The previous reading from the switch's input pin
-bool buttonPressed[3] = {false, false, false};                // Becomes true when a switch press has been debounced
+unsigned long lastDebounceTime[3] = {0, 0, 0};                // The last time the button's input pin changed value
+bool buttonState[3];                                          // The current reading from the button's input pin
+bool lastButtonState[3] = {LOW, LOW, LOW};                    // The previous reading from the button's input pin
+bool buttonPressed[3] = {false, false, false};                // Becomes true when a button press has been debounced
 
 
 //////////////////////////////////
@@ -161,17 +161,17 @@ void setup()
 
 void readButtons()
 {
-  // Switch debouncing:
+  // button debouncing:
   for (uint8_t i = 0; i < 3; i++)
   {
     bool reading = digitalRead(buttonPin[i]);
-    // If the switch changed, due to noise or pressing:
+    // If the button changed, due to noise or pressing:
     if (reading != lastButtonState[i])
     {
       // reset the debouncing timer
       lastDebounceTime[i] = millis();
     }
-    if ((millis() - lastDebounceTime[i]) > switchDebounceThreshold)
+    if ((millis() - lastDebounceTime[i]) > buttonDebounceThreshold)
     {
       // whatever the reading is, it's been there for longer than the debounce delay, so take it as the actual current state.
 
