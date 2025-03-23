@@ -50,17 +50,17 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 // My Wi-Fi settings.
 const char* SSID = "SSID HERE";                               // Your wifi SSID
 const char* PASSWORD = "PASSWORD HERE";                       // Your wifi password
-const char* HOSTNAME = "yammote";															// Your device hostname
+const char* HOSTNAME = "yammote";			      // Your device hostname (for the WiFi to pass to DHCP)
 
 // Server values
 // These will be glued together as required at run-time 
-const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/main/"; // Alt= "main"
-const char* muteOn  = "setMute?enable=true";
-const char* muteOff = "setMute?enable=false";
-const char* getStatus = "getStatus";
-const char* setVolume = "setVolume?volume=";
-const char* volumeUp = "&step=up";
-const char* volumeDown = "&step=down";
+const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/main/"; // Alt= "main" / "zone2"
+const char* getStatus  = "getStatus";
+const char* muteOn     = "setMute?enable=true";
+const char* muteOff    = "setMute?enable=false";
+const char* volumeUp   = "setVolume?volume=up&step=";
+const char* volumeDown = "setVolume?volume=down&step=";
+const char* volumeStep = "2";
 
 const unsigned long switchDebounceThreshold = 50;    // Wait this many milliseconds before deciding if a switch is pressed or released
 const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
@@ -260,8 +260,8 @@ void actionButton (uint8_t button)
   const char* muteOff = "setMute?enable=false";
   const char* getStatus = "getStatus";
   const char* setVolume = "setVolume?volume=";
-  const char* volumeUp = "&step=up";
-  const char* volumeDown = "&step=down";
+  const char* volumeUp = "&step=1";
+  const char* volumeDown = "&step=-1";
   */
 
   HTTPClient http;
@@ -321,22 +321,24 @@ void actionButton (uint8_t button)
   else
   {
     // It must be UP or DOWN
-    strcat(QUERY, setVolume); // "setVolume?volume=";
-    Serial.println("ECHO Mute is " + String(muteStatus) + ", volume is " + volume);
-    strcat(QUERY, volume.c_str());   //  nn
+
+    //Serial.println("ECHO Mute is " + String(muteStatus) + ", volume is " + volume);
+    //strcat(QUERY, volume.c_str());   //  nn
 
     if (button == 0)
     {
-      strcat(QUERY, volumeUp); // "&step=up"
+      strcat(QUERY, volumeUp);   // "setVolume?volume=up&step="
     }
     else
     {
-      strcat(QUERY, volumeDown); // "&step=down"
+      strcat(QUERY, volumeDown); // "setVolume?volume=down&step="
     }
+    strcat(QUERY, volumeStep); // nn
   }
 
   Serial.print("I'm going to send: ");
   Serial.println(QUERY);
+  
   
   //STEP 3: send it!
   http.begin(QUERY);
