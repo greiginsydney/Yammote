@@ -23,7 +23,8 @@ char version[6] = "1.0.0";
 //Libraries.
 #include <WiFi.h>
 #include <HTTPClient.h>
-#include <SparkFun_ADXL345.h>         // SparkFun ADXL345 Library
+#include <SparkFun_ADXL345.h>         // SparkFun ADXL345 Library - the accelerometer
+#include <ArduinoJson.h>              // To decode the responses from the Yamaha
 
 ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 
@@ -36,11 +37,11 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 //////////////////////////////////
 //        Pin Definitions       //
 //////////////////////////////////
-#define LED_STATUS  9
-#define BUTTON_UP   8
-#define BUTTON_MUTE 7
-#define BUTTON_DOWN 6
-#define INTERRUPT_PIN 2
+#define LED_STATUS  9   // D10 = GPIO9
+#define BUTTON_UP   8   // D9  = GPIO8
+#define BUTTON_MUTE 7   // D7  = GPIO7
+#define BUTTON_DOWN 44  // D6  = GPIO44 !
+#define INTERRUPT_PIN 2 // D1  = GPIO2 - wired to INT1 on the ADXL345
 
 
 //////////////////////////////////
@@ -50,8 +51,16 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 const char* SSID = "SSID HERE";                               // Your wifi SSID
 const char* PASSWORD = "PASSWORD HERE";                       // Your wifi password
 const char* HOSTNAME = "yammote";															// Your device hostname
-// Server.
-const char* SERVERNAME = "http://10.10.10.22:80";             // Your Yammy
+
+// Server values
+// These will be glued together as required at run-time 
+const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/main/"; // Alt= "main"
+const char* muteOn  = "setMute?enable=true";
+const char* muteOff = "setMute?enable=false";
+const char* getStatus = "getStatus";
+const char* setVolume = "setVolume?volume=";
+const char* volumeUp = "&step=up";
+const char* volumeDown = "&step=down";
 
 const unsigned long switchDebounceThreshold = 50;    // Wait this many milliseconds before deciding if a switch is pressed or released
 const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
@@ -235,38 +244,122 @@ void connectWiFi()
 
 }
 
-void postData(uint8_t button)
+void actionButton (uint8_t button)
 {
+  /* The Yammy won't let you simply toggle mute, or step the volume up or down.
+  You instead need to query the current status of the zone and then make the required change.
+  For volume you can specify a new volume value or repeat the current volume and follow with 
+  either a numeric step value, or "up"/"down". If the latter, the default step value will be applied.
+  */
+
   //button: 0 == UP, 1 == MUTE, 2 == DOWN
 
-  // Data payload
-  //String payload  = "&yamValue=" + String(yamValue)
-  
-  // Print posted URL
-  Serial.println("\nPOSTED button " + String(button));
- 
-  // POST data
   /*
-  WiFiClient client;
-  HTTPClient http;
-  http.begin(client, SERVERNAME);
-  String httpRequestData = String(payload);  
-  int httpResponseCode = http.POST(httpRequestData);
-  http.end();
+  const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/main/"; // Alt= "main"
+  const char* muteOn  = "setMute?enable=true";
+  const char* muteOff = "setMute?enable=false";
+  const char* getStatus = "getStatus";
+  const char* setVolume = "setVolume?volume=";
+  const char* volumeUp = "&step=up";
+  const char* volumeDown = "&step=down";
   */
-  // Check response
-  // Serial.print("\nResponse:\t" + String(httpResponseCode));
-  // Increment test counters
-      /* if (httpResponseCode == 204){
-        ++http204;
-        }
-      if (httpResponseCode == -1){
-        ++http1;
-        }
-      if (httpResponseCode == -11){
-        ++http11;
-        } */
- }
+
+  HTTPClient http;
+  DynamicJsonDocument json(1023);  // Should be heaps. Our RXV-7A responds with 633 char's for main, and only 400 for Zone2
+  
+  bool muteStatus;
+  String volume;
+  int httpResponseCode;
+
+  Serial.println("\nActioned button " + String(button));
+
+  // STEP 1: Query
+  char QUERY[100];  // "http://nn.nn.nn.nn/YamahaExtendedControl/v1/main/setMute?enable=false" = 62 chars
+  strcpy(QUERY, SERVERNAME);
+  strcat(QUERY, getStatus);
+  http.begin(QUERY);
+  httpResponseCode = http.GET();
+  if (httpResponseCode == 200 )
+  {
+    Serial.print("HTTP Response code: ");
+    Serial.println(httpResponseCode);
+    String response = http.getString();
+    Serial.println("HTTP response text: " + response);
+    DeserializationError error = deserializeJson(json, response);
+    if (error)
+    {
+      Serial.println("Failed to parse JSON");
+      return;
+    }
+    muteStatus = (bool)json["mute"];
+    volume = (String)json["volume"];
+    Serial.println("Mute is " + String(muteStatus) + ", volume is " + volume);
+  }
+  else
+  {
+    Serial.print("Error code: ");
+    Serial.println(httpResponseCode);
+    return;
+  }
+  http.end();
+
+
+  // STEP 2: prepare the action command
+  strcpy(QUERY, SERVERNAME);
+  if (button == 1)
+  {
+    // MUTE
+    if ((bool)json["mute"])
+    {
+      strcat(QUERY, muteOff);
+    }
+    else
+    {
+      strcat(QUERY, muteOn);
+    }
+  }
+  else
+  {
+    // It must be UP or DOWN
+    strcat(QUERY, setVolume); // "setVolume?volume=";
+    Serial.println("ECHO Mute is " + String(muteStatus) + ", volume is " + volume);
+    strcat(QUERY, volume.c_str());   //  nn
+
+    if (button == 0)
+    {
+      strcat(QUERY, volumeUp); // "&step=up"
+    }
+    else
+    {
+      strcat(QUERY, volumeDown); // "&step=down"
+    }
+  }
+
+  Serial.print("I'm going to send: ");
+  Serial.println(QUERY);
+  
+  //STEP 3: send it!
+  http.begin(QUERY);
+  httpResponseCode = http.GET();
+  if (httpResponseCode == 200 )
+  {
+    Serial.print("HTTP Response code: ");
+    Serial.println(httpResponseCode);
+    String response = http.getString();
+    Serial.println(response);
+  }
+  else
+  {
+    Serial.print("Error code: ");
+    Serial.println(httpResponseCode);
+    return;
+  }
+ 
+  // Free resources
+  http.end();
+  
+  
+}
 
 //////////////////////////////////
 //         END FUNCTIONS        //
@@ -306,13 +399,13 @@ void loop()
     if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
     {
       activeFlag = true;  //
-      Serial.println( F("WHO MOVED ME?"));
+      //Serial.println( F("WHO MOVED ME?"));
     }
     // Inactivity
     if(adxl.triggered(interrupts, ADXL345_INACTIVITY))
     {
       inactiveFlag = true;  //
-      Serial.println( F("Ahhh, that's better"));      
+      //Serial.println( F("Ahhh, that's better"));      
     }
   }
 
@@ -341,7 +434,7 @@ void loop()
     {
       if (buttonActioned[i] == false)
       {
-        postData(i);
+        actionButton(i);
         buttonActioned[i] = true;
       }
     }
