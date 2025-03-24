@@ -45,6 +45,7 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 #define LED_ON  LOW     // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
 #define LED_OFF HIGH    // 
 
+#define WAKEUP_GPIO GPIO_NUM_2     // Only RTC IO are allowed
 
 //////////////////////////////////
 //    CONSTANTS  DECLARATION    //
@@ -52,7 +53,7 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 // My Wi-Fi settings.
 const char* SSID = "SSID HERE";                               // Your wifi SSID
 const char* PASSWORD = "PASSWORD HERE";                       // Your wifi password
-const char* HOSTNAME = "yammote";                             // Your device hostname (for the WiFi to pass to DHCP)
+const char* HOSTNAME = "yammote";                                // Your device hostname  (for the WiFi to pass to DHCP)
 
 // Server values
 // These will be glued together as required at run-time 
@@ -65,14 +66,11 @@ const char* volumeDown = "setVolume?volume=down&step=";
 const char* volumeStep = "2";
 
 const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if the button is pressed or released
-const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
+const unsigned long delaySleep = 20000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
 
 //////////////////////////////////
 //    VARIABLE DECLARATION      //
 //////////////////////////////////
-volatile bool SLEEP        = false;  //
-volatile bool activeFlag   = false;  //
-volatile bool inactiveFlag = false;  //
 volatile bool irqTriggered = false;
 
 //There are three pushbuttons, so an array of 3 manages their values and debouncing:
@@ -81,81 +79,8 @@ unsigned long lastDebounceTime[3] = {0, 0, 0};                // The last time t
 bool buttonState[3];                                          // The current reading from the button's input pin
 bool lastButtonState[3] = {LOW, LOW, LOW};                    // The previous reading from the button's input pin
 bool buttonPressed[3] = {false, false, false};                // Becomes true when a button press has been debounced
+long startSleep;                                              // A timer (counter) that's set to 'now' each time the accelerometer reports inactivity
 
-
-//////////////////////////////////
-//            SETUP             //
-//////////////////////////////////
-
-void setup()
-{
-  // Use the Serial monitor to view time/date output
-  // LEAVE ALL THE SERIAL LINES COMMENTED-OUT IN PRODUCTION.
-  // They're left here for short-term debugging use ONLY
-  Serial.begin(9600);
-  Serial.println( F(""));
-  Serial.println( F("Hello. I've just booted"));
-
-  pinMode(LED_BUILTIN, OUTPUT); // The on-board User LED
-  pinMode(PCB_LED,  OUTPUT);    // The status LED above the buttons
-  pinMode(BUTTON_UP,   INPUT_PULLDOWN);
-  pinMode(BUTTON_MUTE, INPUT_PULLDOWN);
-  pinMode(BUTTON_DOWN, INPUT_PULLDOWN);
-
-  /* --------------------------------------------------------------*/
-  // Setup the accelerometer. This is straight from the examples:
-  adxl.powerOn();                     // Power on the ADXL345
-
-  adxl.setRangeSetting(16);            // Give the range settings
-                                      // Accepted values are 2g, 4g, 8g or 16g
-                                      // Higher Values = Wider Measurement Range
-                                      // Lower Values = Greater Sensitivity
- 
-  adxl.setActivityXYZ(1, 1, 1);       // Set to activate movement detection in the axes "adxl.setActivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
-  adxl.setActivityThreshold(75);      // 62.5mg per increment   // Set activity   // Inactivity thresholds (0-255)
- 
-  adxl.setInactivityXYZ(1, 1, 1);     // Set to detect inactivity in all the axes "adxl.setInactivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
-  adxl.setInactivityThreshold(75);    // 62.5mg per increment   // Set inactivity // Inactivity thresholds (0-255)
-  adxl.setTimeInactivity(10);         // How many seconds of no activity is inactive?
-
-  adxl.setTapDetectionOnXYZ(0, 0, 0); // Detect taps in the directions turned ON "adxl.setTapDetectionOnX(X, Y, Z);" (1 == ON, 0 == OFF)
- 
-  // Set values for what is considered a TAP and what is a DOUBLE TAP (0-255)
-  adxl.setTapThreshold(50);           // 62.5 mg per increment. ("A Value of 0 May Result in Undesirable Behavior")
-  adxl.setTapDuration(0);             // 0 disables tap
-  adxl.setDoubleTapLatency(0);        // 0 disables double tap
-  adxl.setDoubleTapWindow(0);         // 0 disables double tap
- 
-  // Set values for what is considered FREE FALL (0-255)
-  adxl.setFreeFallThreshold(9);       // (5 - 9) recommended - 62.5mg per increment
-  adxl.setFreeFallDuration(30);       // (20 - 70) recommended - 5ms per increment
- 
-  // Set ACTIVITY & INACTIVITY to use INT1, and tap/freefall (unused) to INT2 (also unused)
-  adxl.setImportantInterruptMapping(2, 2, 2, 1, 1);     // Sets "adxl.setEveryInterruptMapping(single tap, double tap, free fall, activity, inactivity);" 
-                                                        // Accepts only 1 or 2 values for pins INT1 and INT2. This chooses the pin on the ADXL345 to use for Interrupts.
-                                                        // This library may have a problem using INT2 pin. Default to INT1 pin.
-  
-  // Turn on Interrupts for each mode (1 == ON, 0 == OFF)
-  adxl.InactivityINT(1);
-  adxl.ActivityINT(1);
-  adxl.FreeFallINT(0);
-  adxl.doubleTapINT(0);
-  adxl.singleTapINT(0);
-  
-  //TODO: Set appropriate bandwidth/sample time settings 
-  adxl.setLowPower(1);
-  
-  // Connect to WiFi.
-  //connectWiFi();
-
-  // Attach Interrupt
-  attachInterrupt(INTERRUPT_PIN, ADXL_ISR, RISING);
-  adxl.getInterruptSource(); // Clear any previously unhandled interrupts 
-
-  // Power on "awake":
-  SLEEP = false;
-  activeFlag = true;
-}
 
 //////////////////////////////////
 //         START FUNCTIONS      //
@@ -236,14 +161,15 @@ void connectWiFi()
       {
         WiFi.disconnect();
         WiFi.mode(WIFI_OFF);
+        //digitalWrite(PCB_LED, LED_OFF);
         delay(1000);
-        esp_sleep_enable_timer_wakeup(10 * 1000000);
-        esp_deep_sleep_start();
+        //esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+        //esp_deep_sleep_start(); // Can't connect after ten tries? Go back to sleep!
       }
     delay(100);
   }
   Serial.print("\nWiFi connected");
-  digitalWrite(PCB_LED, LED_ON);
+  //digitalWrite(PCB_LED, LED_ON);
 
 }
 
@@ -362,8 +288,6 @@ void actionButton (uint8_t button)
  
   // Free resources
   http.end();
-  
-  
 }
 
 //////////////////////////////////
@@ -385,6 +309,93 @@ void ADXL_ISR()
 //////////////////////////////////
 
 
+//////////////////////////////////
+//            SETUP             //
+//////////////////////////////////
+
+void setup()
+{
+  // Use the Serial monitor to view time/date output
+  // LEAVE ALL THE SERIAL LINES COMMENTED-OUT IN PRODUCTION.
+  // They're left here for short-term debugging use ONLY
+  Serial.begin(9600);
+  Serial.println( F(""));
+  Serial.println( F("Hello. I've just booted"));
+
+  pinMode(LED_BUILTIN, OUTPUT); // The on-board User LED
+  pinMode(PCB_LED,  OUTPUT);    // The status LED above the buttons
+  pinMode(BUTTON_UP,   INPUT_PULLDOWN);
+  pinMode(BUTTON_MUTE, INPUT_PULLDOWN);
+  pinMode(BUTTON_DOWN, INPUT_PULLDOWN);
+  pinMode(INTERRUPT_PIN, INPUT);
+
+  esp_sleep_wakeup_cause_t wakeup_reason;
+  wakeup_reason = esp_sleep_get_wakeup_cause();
+  if (wakeup_reason == 0)
+  {
+    // This is a power-On "wakeup", as distinct from a wake from sleep.
+    // The accelerometer needs to be initialised.
+    Serial.println( F("This is a power-On scenario"));
+    /* --------------------------------------------------------------*/
+    // Setup the accelerometer. This is straight from the examples:
+    adxl.powerOn();                     // Power on the ADXL345
+
+    adxl.setRangeSetting(16);            // Give the range settings
+                                        // Accepted values are 2g, 4g, 8g or 16g
+                                        // Higher Values = Wider Measurement Range
+                                        // Lower Values = Greater Sensitivity
+  
+    adxl.setActivityXYZ(1, 1, 1);       // Set to activate movement detection in the axes "adxl.setActivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
+    adxl.setActivityThreshold(75);      // 62.5mg per increment   // Set activity   // Inactivity thresholds (0-255)
+  
+    adxl.setInactivityXYZ(1, 1, 1);     // Set to detect inactivity in all the axes "adxl.setInactivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
+    adxl.setInactivityThreshold(75);    // 62.5mg per increment   // Set inactivity // Inactivity thresholds (0-255)
+    adxl.setTimeInactivity(10);         // How many seconds of no activity is inactive?
+
+    adxl.setTapDetectionOnXYZ(0, 0, 0); // Detect taps in the directions turned ON "adxl.setTapDetectionOnX(X, Y, Z);" (1 == ON, 0 == OFF)
+  
+    // Set values for what is considered a TAP and what is a DOUBLE TAP (0-255)
+    adxl.setTapThreshold(50);           // 62.5 mg per increment. ("A Value of 0 May Result in Undesirable Behavior")
+    adxl.setTapDuration(0);             // 0 disables tap
+    adxl.setDoubleTapLatency(0);        // 0 disables double tap
+    adxl.setDoubleTapWindow(0);         // 0 disables double tap
+  
+    // Set values for what is considered FREE FALL (0-255)
+    adxl.setFreeFallThreshold(9);       // (5 - 9) recommended - 62.5mg per increment
+    adxl.setFreeFallDuration(30);       // (20 - 70) recommended - 5ms per increment
+  
+    // Set ACTIVITY & INACTIVITY to use INT1, and tap/freefall (unused) to INT2 (also unused)
+    adxl.setImportantInterruptMapping(2, 2, 2, 1, 2);     // Sets "adxl.setEveryInterruptMapping(single tap, double tap, free fall, activity, inactivity);" 
+                                                          // Accepts only 1 or 2 values for pins INT1 and INT2. This chooses the pin on the ADXL345 to use for Interrupts.
+                                                          // This library may have a problem using INT2 pin. Default to INT1 pin.
+    
+    // Turn on Interrupts for each mode (1 == ON, 0 == OFF)
+    adxl.InactivityINT(0);  // We don't monitor inactivity - we simply wait for a timer to count up a period of no more reports of 'activity'
+                            // This comment highlights that InactivityINT will WAKE the host from sleep: https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library/issues/19#issuecomment-1044310335
+    adxl.ActivityINT(1);
+    adxl.FreeFallINT(0);
+    adxl.doubleTapINT(0);
+    adxl.singleTapINT(0);
+    
+    //TODO: Set appropriate bandwidth/sample time settings 
+    adxl.setLowPower(1); // This is setting the AUTO_SLEEP bit
+  }
+  else
+  {
+    Serial.printf("Woken up from deep sleep. Reasoncode: %d\n",wakeup_reason);
+  }
+
+  // Connect to WiFi.
+  connectWiFi();
+
+  // Attach Interrupt
+  attachInterrupt(INTERRUPT_PIN, ADXL_ISR, RISING);
+  //adxl.getInterruptSource(); // Clear any previously unhandled interrupts 
+
+  startSleep = millis();    // Start/reset the sleep timer
+}
+
+
 void loop()
 {
   // loop runs:
@@ -394,44 +405,15 @@ void loop()
   
   static bool buttonActioned[3] = {false, false, false}; // Set when this code actions a new press of the button, reset when the button is released
   static uint8_t i;                                // Used when I loop through all three buttons
-  static long startSleep;                          // A timer (counter) that's set to 'now' each time the accelerometer reports inactivity
-
-  if (irqTriggered == true)
+  
+  byte interrupts = adxl.getInterruptSource();
+  // Activity
+  if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
   {
-    irqTriggered = false;
-    byte interrupts = adxl.getInterruptSource();
-    // Activity
-    if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
-    {
-      activeFlag = true;  //
-      //Serial.println( F("WHO MOVED ME?"));
-    }
-    // Inactivity
-    if(adxl.triggered(interrupts, ADXL345_INACTIVITY))
-    {
-      inactiveFlag = true;  //
-      //Serial.println( F("Ahhh, that's better"));      
-    }
-  }
-
-  if (activeFlag == true)
-  {
-    // WAKE UP!
-    SLEEP = false;
-    activeFlag = false;
+    startSleep = millis();    // Start/reset the sleep timer
     //Serial.println( F("WHO MOVED ME?"));
   }
 
-  if (inactiveFlag == true)
-  {
-    // Bedtime
-    startSleep = millis();    // Start the sleep timer
-    SLEEP = true;
-    inactiveFlag = false;
-    //Serial.println( F("Ahhh, that's better"));
-  }
-
-  
   readButtons(); // Read the buttons
   for (i = 0; i < 3; i++)
   {
@@ -441,6 +423,7 @@ void loop()
       {
         actionButton(i);
         buttonActioned[i] = true;
+        startSleep = millis();    // This shouldn't be needed here!
       }
     }
     else
@@ -449,22 +432,20 @@ void loop()
     }
   }
 
-  if (SLEEP == true)
+  // Have it been long enough since the last reported activity?
+  if (millis() - startSleep >= delaySleep)
   {
     // ni ni!
-    // TODO: back to sleep
-    if (millis() - startSleep >= delaySleep)
+    if (WiFi.status() == WL_CONNECTED)
     {
-      if (WiFi.status() == WL_CONNECTED)
-      {
-        WiFi.disconnect();
-        WiFi.mode(WIFI_OFF);
-      }
-      digitalWrite(LED_BUILTIN, true); // LED Off - only enabled when debugging
-      //Serial.println( F("."));
-      //esp_sleep_enable_timer_wakeup(TIME_TO_SLEEP * 1000000);
-      //esp_deep_sleep_start();  
+      WiFi.disconnect();
+      WiFi.mode(WIFI_OFF);
     }
+    digitalWrite(PCB_LED, LED_OFF);
+    Serial.println( F("Going to sleep now. Ni ni."));
+    delay(4000);
+    esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+    esp_deep_sleep_start();  
   }
   else
   {
@@ -474,8 +455,8 @@ void loop()
       digitalWrite(PCB_LED, LED_OFF);
       connectWiFi();
     }
-    digitalWrite(LED_BUILTIN, false); // LED On - only enabled when debugging
+    //digitalWrite(LED_BUILTIN, false); // LED On - only enabled when debugging
+    digitalWrite(PCB_LED, LED_ON);
     //Serial.println( F("!"));
   }
-
 }
