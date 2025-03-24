@@ -37,11 +37,13 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 //////////////////////////////////
 //        Pin Definitions       //
 //////////////////////////////////
-#define LED_STATUS  9   // D10 = GPIO9
+#define PCB_LED  9      // D10 = GPIO9
 #define BUTTON_UP   8   // D9  = GPIO8
 #define BUTTON_MUTE 7   // D7  = GPIO7
-#define BUTTON_DOWN 44  // D6  = GPIO44 !
+#define BUTTON_DOWN 1   // D0  = GPIO1
 #define INTERRUPT_PIN 2 // D1  = GPIO2 - wired to INT1 on the ADXL345
+#define LED_ON  LOW     // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
+#define LED_OFF HIGH    // 
 
 
 //////////////////////////////////
@@ -50,7 +52,7 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 // My Wi-Fi settings.
 const char* SSID = "SSID HERE";                               // Your wifi SSID
 const char* PASSWORD = "PASSWORD HERE";                       // Your wifi password
-const char* HOSTNAME = "yammote";			      // Your device hostname (for the WiFi to pass to DHCP)
+const char* HOSTNAME = "yammote";                             // Your device hostname (for the WiFi to pass to DHCP)
 
 // Server values
 // These will be glued together as required at run-time 
@@ -62,7 +64,7 @@ const char* volumeUp   = "setVolume?volume=up&step=";
 const char* volumeDown = "setVolume?volume=down&step=";
 const char* volumeStep = "2";
 
-const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if a button is pressed or released
+const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if the button is pressed or released
 const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
 
 //////////////////////////////////
@@ -74,7 +76,7 @@ volatile bool inactiveFlag = false;  //
 volatile bool irqTriggered = false;
 
 //There are three pushbuttons, so an array of 3 manages their values and debouncing:
-uint8_t buttonPin[3] = {BUTTON_UP, BUTTON_MUTE, BUTTON_DOWN}; // #defines from earlier
+uint8_t buttonPin[3] = {BUTTON_UP, BUTTON_MUTE, BUTTON_DOWN}; // #defines from above
 unsigned long lastDebounceTime[3] = {0, 0, 0};                // The last time the button's input pin changed value
 bool buttonState[3];                                          // The current reading from the button's input pin
 bool lastButtonState[3] = {LOW, LOW, LOW};                    // The previous reading from the button's input pin
@@ -95,7 +97,7 @@ void setup()
   Serial.println( F("Hello. I've just booted"));
 
   pinMode(LED_BUILTIN, OUTPUT); // The on-board User LED
-  pinMode(LED_STATUS,  OUTPUT); // The status LED above the buttons
+  pinMode(PCB_LED,  OUTPUT);    // The status LED above the buttons
   pinMode(BUTTON_UP,   INPUT_PULLDOWN);
   pinMode(BUTTON_MUTE, INPUT_PULLDOWN);
   pinMode(BUTTON_DOWN, INPUT_PULLDOWN);
@@ -161,7 +163,7 @@ void setup()
 
 void readButtons()
 {
-  // button debouncing:
+  // Button debouncing:
   for (uint8_t i = 0; i < 3; i++)
   {
     bool reading = digitalRead(buttonPin[i]);
@@ -228,9 +230,9 @@ void connectWiFi()
   // If not connected in 1 second, restart
   while(WiFi.status() != WL_CONNECTED)
   {
-    Serial.println("\nWiFi connection attempt failed");
+    Serial.println("\nWiFi connection attempt failed (" + String(wifiFails) + ")");
     wifiFails++;
-    if (wifiFails >= 4)
+    if (wifiFails >= 10)
       {
         WiFi.disconnect();
         WiFi.mode(WIFI_OFF);
@@ -241,6 +243,7 @@ void connectWiFi()
     delay(100);
   }
   Serial.print("\nWiFi connected");
+  digitalWrite(PCB_LED, LED_ON);
 
 }
 
@@ -339,7 +342,7 @@ void actionButton (uint8_t button)
   Serial.print("I'm going to send: ");
   Serial.println(QUERY);
   
-  
+
   //STEP 3: send it!
   http.begin(QUERY);
   httpResponseCode = http.GET();
@@ -468,6 +471,7 @@ void loop()
     // We're awake. Maintain a WiFi connection
     if (WiFi.status() != WL_CONNECTED)
     {
+      digitalWrite(PCB_LED, LED_OFF);
       connectWiFi();
     }
     digitalWrite(LED_BUILTIN, false); // LED On - only enabled when debugging
