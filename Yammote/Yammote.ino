@@ -389,10 +389,6 @@ void setup()
   // Connect to WiFi.
   connectWiFi();
 
-  // Attach Interrupt
-  attachInterrupt(INTERRUPT_PIN, ADXL_ISR, RISING);
-  //adxl.getInterruptSource(); // Clear any previously unhandled interrupts 
-
   startSleep = millis();    // Start/reset the sleep timer
 }
 
