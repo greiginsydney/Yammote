@@ -15,6 +15,7 @@ https://yammote.com
 
 References:
 https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library
+https://randomnerdtutorials.com/esp32-deep-sleep-arduino-ide-wake-up-sources/
 */
 // Last updated/changed in version 1.0.0:
 char version[6] = "1.0.0";
