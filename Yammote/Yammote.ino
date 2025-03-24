@@ -15,10 +15,9 @@ https://yammote.com
 
 References:
 https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library
+https://www.analog.com/media/en/technical-documentation/data-sheets/ADXL345.pdf
 https://randomnerdtutorials.com/esp32-deep-sleep-arduino-ide-wake-up-sources/
 */
-// Last updated/changed in version 1.0.0:
-char version[6] = "1.0.0";
 /*****************************************************************************/
 
 //Libraries.
@@ -46,7 +45,7 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 #define LED_ON  LOW     // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
 #define LED_OFF HIGH    // 
 
-#define WAKEUP_GPIO GPIO_NUM_2     // Only RTC IO are allowed
+#define WAKEUP_GPIO GPIO_NUM_2     // The ESP32 needs the 'wake on interrupt' pin defined and specified like this
 
 //////////////////////////////////
 //    CONSTANTS  DECLARATION    //
@@ -159,14 +158,15 @@ void connectWiFi()
     Serial.println("\nWiFi connection attempt failed (" + String(wifiFails) + ")");
     wifiFails++;
     if (wifiFails >= 10)
-      {
-        WiFi.disconnect();
-        WiFi.mode(WIFI_OFF);
-        //digitalWrite(PCB_LED, LED_OFF);
-        delay(1000);
-        //esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
-        //esp_deep_sleep_start(); // Can't connect after ten tries? Go back to sleep!
-      }
+    {
+      WiFi.disconnect();
+      WiFi.mode(WIFI_OFF);
+      //digitalWrite(PCB_LED, LED_OFF);
+      delay(1000);
+      // Failed 10 attempts to connect to WiFi? Go back to bed!
+      //esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+      //esp_deep_sleep_start();  
+    }
     delay(100);
   }
   Serial.print("\nWiFi connected");
@@ -300,10 +300,10 @@ void actionButton (uint8_t button)
 //           START ISRs         //
 //////////////////////////////////
 
-void ADXL_ISR()
-{
-  irqTriggered = true;
-}
+//void ADXL_ISR()
+//{
+  //irqTriggered = true;
+//}
 
 //////////////////////////////////
 //             END ISRs         //
@@ -349,7 +349,7 @@ void setup()
     adxl.setActivityXYZ(1, 1, 1);       // Set to activate movement detection in the axes "adxl.setActivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
     adxl.setActivityThreshold(75);      // 62.5mg per increment   // Set activity   // Inactivity thresholds (0-255)
   
-    adxl.setInactivityXYZ(1, 1, 1);     // Set to detect inactivity in all the axes "adxl.setInactivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
+    adxl.setInactivityXYZ(0, 0, 0);     // Set to detect inactivity in all the axes "adxl.setInactivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
     adxl.setInactivityThreshold(75);    // 62.5mg per increment   // Set inactivity // Inactivity thresholds (0-255)
     adxl.setTimeInactivity(10);         // How many seconds of no activity is inactive?
 
@@ -378,8 +378,8 @@ void setup()
     adxl.doubleTapINT(0);
     adxl.singleTapINT(0);
     
-    //TODO: Set appropriate bandwidth/sample time settings 
-    adxl.setLowPower(1); // This is setting the AUTO_SLEEP bit
+    adxl.setRate(100);     // 50uA consumption in Low Power Mode. (Table 8)
+    adxl.setLowPower(1);   // This is setting the AUTO_SLEEP bit
   }
   else
   {
@@ -397,18 +397,20 @@ void loop()
 {
   // loop runs:
   // - on power-up
-  // - when the accelerometer triggers an interrupt, and then stays looping until an 'INACTIVE' interrupt causes it to sleep
-  // ... otherwise we go back to sleep at the end of the loop and wait for the next interrupt
+  // - when the accelerometer triggers an interrupt (waking the ESP32) and then stays looping until a period of inactivity causes it to sleep
   
   static bool buttonActioned[3] = {false, false, false}; // Set when this code actions a new press of the button, reset when the button is released
   static uint8_t i;                                // Used when I loop through all three buttons
   
   byte interrupts = adxl.getInterruptSource();
-  // Activity
-  if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
+  if(adxl.triggered(interrupts, ADXL345_DATA_READY))
   {
-    startSleep = millis();    // Start/reset the sleep timer
-    //Serial.println( F("WHO MOVED ME?"));
+    // "The DATA_READY bit is set when new data is available and is cleared when no new data is available."
+    if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
+    {
+      startSleep = millis();    // Start/reset the sleep timer
+      Serial.println( F("WHO MOVED ME?"));
+    }
   }
 
   readButtons(); // Read the buttons
