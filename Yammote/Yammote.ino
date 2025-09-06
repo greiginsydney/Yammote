@@ -145,9 +145,8 @@ void connectWiFi()
   // Connect to wifi
   int wifiFails = 0;
 
+  WiFi.setHostname(HOSTNAME);
   WiFi.mode(WIFI_STA);
-	WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE);		// hostname
-	WiFi.setHostname(HOSTNAME);																					// hostname
   WiFi.begin(SSID, PASSWORD);
   WiFi.setTxPower(WIFI_POWER_5dBm);
   // WiFi.config(staticIP, gateway, subnet); // Un-comment for static IP
