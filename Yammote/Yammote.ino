@@ -44,8 +44,11 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 #define INTERRUPT_PIN 2 // D1  = GPIO2 - wired to INT1 on the ADXL345
 #define LED_ON  LOW     // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
 #define LED_OFF HIGH    // 
+#define WAKEUP_GPIO GPIO_NUM_4     // The ESP32 needs the 'wake on interrupt' pin defined and specified with this syntax
+#define ADXL345_I2CADDR 0x53       // 0x53 if SDO = LOW, 0x1D if SDO = HIGH
 
-#define WAKEUP_GPIO GPIO_NUM_2     // The ESP32 needs the 'wake on interrupt' pin defined and specified like this
+// SDA = D4 = GPIO5 // mapped in software, no need to declare or setup
+// SCL = D5 = GPIO6 //  "
 
 //////////////////////////////////
 //    CONSTANTS  DECLARATION    //
