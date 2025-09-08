@@ -42,6 +42,7 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 #define BUTTON_MUTE 7   // D7  = GPIO7
 #define BUTTON_DOWN 1   // D0  = GPIO1
 #define INTERRUPT_PIN 2 // D1  = GPIO2 - wired to INT1 on the ADXL345
+#define ZONE_SWITCH   9 // D8 = GPIO9
 #define LED_ON  LOW     // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
 #define LED_OFF HIGH    // 
 #define WAKEUP_GPIO GPIO_NUM_4     // The ESP32 needs the 'wake on interrupt' pin defined and specified with this syntax
@@ -330,6 +331,7 @@ void setup()
   pinMode(BUTTON_UP,   INPUT_PULLDOWN);
   pinMode(BUTTON_MUTE, INPUT_PULLDOWN);
   pinMode(BUTTON_DOWN, INPUT_PULLDOWN);
+  pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
   pinMode(INTERRUPT_PIN, INPUT);
 
   esp_sleep_wakeup_cause_t wakeup_reason;
