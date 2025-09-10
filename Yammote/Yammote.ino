@@ -21,6 +21,7 @@ https://randomnerdtutorials.com/esp32-deep-sleep-arduino-ide-wake-up-sources/
 /*****************************************************************************/
 
 //Libraries.
+//#include <Wire.h>                   // Already baked into the ADXL345_WE library
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <SparkFun_ADXL345.h>         // SparkFun ADXL345 Library - the accelerometer
@@ -37,20 +38,22 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 //////////////////////////////////
 //        Pin Definitions       //
 //////////////////////////////////
-#define BATTERY_SENSE 10 // D9  = GPIO10
-#define PCB_LED       11 // D10 = GPIO11
-#define BUTTON_UP      8 // D9  = GPIO8
-#define BUTTON_MUTE    7 // D7  = GPIO7
-#define BUTTON_DOWN    1 // D0  = GPIO1
-#define INTERRUPT_PIN  2 // D1  = GPIO2 - wired to INT1 on the ADXL345
-#define ZONE_SWITCH    9 // D8 = GPIO9
-#define LED_ON  LOW      // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
-#define LED_OFF HIGH     // 
-#define WAKEUP_GPIO GPIO_NUM_4     // The ESP32 needs the 'wake on interrupt' pin defined and specified with this syntax
-#define ADXL345_I2CADDR 0x53       // 0x53 if SDO = LOW, 0x1D if SDO = HIGH
+#define BUTTON_UP     1 // D0  = GPIO1
+#define BUTTON_MUTE   2 // D1  = GPIO2
+#define BUTTON_DOWN   3 // D2  = GPIO3
+#define INTERRUPT_PIN 4 // D3  = GPIO4 - wired to INT1 on the ADXL345
+#define SDA           5 // D4  = GPIO4 - mapped in software, no need to declare here.
+#define SCL           6 // D5  = GPIO6 -  "
+#define UNUSED_D6    43 // D6  = GPIO43 - saved for later
+#define UNUSED_D7    44 // D7  = GPIO44 -  "
+#define ZONE_SWITCH   7 // D8  = GPIO7
+#define BATTERY_SENSE 8 // D9  = GPIO10
+#define PCB_LED       9 // D10 = GPIO9
 
-// SDA = D4 = GPIO5 // mapped in software, no need to declare or setup
-// SCL = D5 = GPIO6 //  "
+#define LED_ON  LOW     // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
+#define LED_OFF HIGH    // 
+#define WAKEUP_GPIO GPIO_NUM_4     // The ESP32 needs the 'wake on interrupt' pin defined and specified like this
+#define ADXL345_I2CADDR 0x53       // 0x53 if SDO = LOW, 0x1D if SDO = HIGH
 
 //////////////////////////////////
 //    CONSTANTS  DECLARATION    //
