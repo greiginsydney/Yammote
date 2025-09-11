@@ -79,7 +79,6 @@ const unsigned long delaySleep = 20000;              // Wait this many milliseco
 //////////////////////////////////
 //    VARIABLE DECLARATION      //
 //////////////////////////////////
-volatile bool irqTriggered = false;
 
 //There are three pushbuttons, so an array of 3 manages their values and debouncing:
 uint8_t buttonPin[3] = {BUTTON_UP, BUTTON_MUTE, BUTTON_DOWN}; // #defines from above
@@ -306,11 +305,6 @@ void actionButton (uint8_t button)
 //////////////////////////////////
 //           START ISRs         //
 //////////////////////////////////
-
-//void ADXL_ISR()
-//{
-  //irqTriggered = true;
-//}
 
 //////////////////////////////////
 //             END ISRs         //
