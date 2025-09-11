@@ -209,9 +209,17 @@ void actionButton (uint8_t button)
 
   Serial.println("\nActioned button " + String(button));
 
+  char ZONE[8] = "main/"; // ZONE defaults to 'main'
+  // make that 'zone2' if the switch is in the down position:
+  if (digitalRead(ZONE_SWITCH) == true)
+  {
+    strcpy(ZONE, "zone2/");
+  }
+  
   // STEP 1: Query
   char QUERY[100];  // "http://nn.nn.nn.nn/YamahaExtendedControl/v1/main/setMute?enable=false" = 62 chars
   strcpy(QUERY, SERVERNAME);
+  strcat(QUERY, ZONE);
   strcat(QUERY, getStatus);
   http.begin(QUERY);
   httpResponseCode = http.GET();
@@ -242,6 +250,7 @@ void actionButton (uint8_t button)
 
   // STEP 2: prepare the action command
   strcpy(QUERY, SERVERNAME);
+  strcat(QUERY, ZONE);
   if (button == 1)
   {
     // MUTE
