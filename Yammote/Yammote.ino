@@ -183,16 +183,16 @@ void connectWiFi()
 
 void actionButton (uint8_t button)
 {
-  /* The Yammy won't let you simply toggle mute, or step the volume up or down.
+  /*
+  The Yammy won't let you simply toggle mute, or step the volume up or down.
   You instead need to query the current status of the zone and then make the required change.
   For volume you can specify a new volume value or repeat the current volume and follow with 
   either a numeric step value, or "up"/"down". If the latter, the default step value will be applied.
-  */
+  
+  button: 0 == UP, 1 == MUTE, 2 == DOWN
 
-  //button: 0 == UP, 1 == MUTE, 2 == DOWN
-
-  /*
-  const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/main/"; // Alt= "main"
+  These have been already declared up the top as Globals, just repeated here for reference:
+  const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/"; 
   const char* muteOn  = "setMute?enable=true";
   const char* muteOff = "setMute?enable=false";
   const char* getStatus = "getStatus";
