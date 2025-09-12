@@ -341,6 +341,11 @@ void setup()
   pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
   pinMode(INTERRUPT_PIN, INPUT);
 
+  // Flash LED on wakeup
+  digitalWrite(PCB_LED, LED_ON);
+  msPause(40);
+  digitalWrite(PCB_LED, LED_OFF);
+  
   esp_sleep_wakeup_cause_t wakeup_reason;
   wakeup_reason = esp_sleep_get_wakeup_cause();
 
