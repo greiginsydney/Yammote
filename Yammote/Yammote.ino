@@ -17,17 +17,30 @@ References:
 https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library
 https://www.analog.com/media/en/technical-documentation/data-sheets/ADXL345.pdf
 https://randomnerdtutorials.com/esp32-deep-sleep-arduino-ide-wake-up-sources/
+Suppressing println when deployed: https://forum.arduino.cc/t/why-the-code-using-serial-println-compiles-without-serial-begin/413929/9
 */
 /*****************************************************************************/
 
+#define DEBUGMODE  // comment this line out to disable serial monitor output
+
+#ifdef DEBUGMODE
+  #define PRINT(x) Serial.print(x)
+  #define PRINTLN(x) Serial.println(x)
+  #define PRINTF(x,y) Serial.printf(x,y)
+#else
+  #define PRINT(x)    // Basically a NOOP
+  #define PRINTLN(x)  //   "
+  #define PRINTF(x,y) //   "
+#endif
+
 //Libraries.
-//#include <Wire.h>                   // Already baked into the ADXL345_WE library
+//#include <Wire.h> Already included in the ADXL345_WE library
 #include <WiFi.h>
 #include <HTTPClient.h>
-#include <SparkFun_ADXL345.h>         // SparkFun ADXL345 Library - the accelerometer
-#include <ArduinoJson.h>              // To decode the responses from the Yamaha
+#include <ADXL345_WE.h>
+#include <ArduinoJson.h>     // To decode the responses from the Yamaha
+#include "driver/rtc_io.h"   // Used for sleep/wakeup: woken by the accelerometer
 
-ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 
 // Un-comment these and where they appear in connectWiFi for static IP:
 // IPAddress staticIP(10,10,10,10);        // Static IP address (comma delimited)
@@ -55,17 +68,18 @@ ADXL345 adxl = ADXL345();             // USE FOR I2C COMMUNICATION
 #define WAKEUP_GPIO GPIO_NUM_4     // The ESP32 needs the 'wake on interrupt' pin defined and specified like this
 #define ADXL345_I2CADDR 0x53       // 0x53 if SDO = LOW, 0x1D if SDO = HIGH
 
+
 //////////////////////////////////
 //    CONSTANTS  DECLARATION    //
 //////////////////////////////////
 // My Wi-Fi settings.
-const char* SSID = "SSID HERE";                               // Your wifi SSID
-const char* PASSWORD = "PASSWORD HERE";                       // Your wifi password
-const char* HOSTNAME = "yammote";                                // Your device hostname  (for the WiFi to pass to DHCP)
+const char* SSID = "TODO";                           // Your wifi SSID
+const char* PASSWORD = "TODO";                       // Your wifi password
+const char* HOSTNAME = "yammote";                    // Your device hostname  (for the WiFi to pass to DHCP)
 
 // Server values
 // These will be glued together as required at run-time 
-const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/main/"; // Alt= "main" / "zone2"
+const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/"; // Zone will be added later. Syntax = ../v1/main/.. or ../v1/zone2/.."
 const char* getStatus  = "getStatus";
 const char* muteOn     = "setMute?enable=true";
 const char* muteOff    = "setMute?enable=false";
@@ -74,7 +88,8 @@ const char* volumeDown = "setVolume?volume=down&step=";
 const char* volumeStep = "2";
 
 const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if the button is pressed or released
-const unsigned long delaySleep = 20000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
+const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
+
 
 //////////////////////////////////
 //    VARIABLE DECLARATION      //
@@ -87,6 +102,9 @@ bool buttonState[3];                                          // The current rea
 bool lastButtonState[3] = {LOW, LOW, LOW};                    // The previous reading from the button's input pin
 bool buttonPressed[3] = {false, false, false};                // Becomes true when a button press has been debounced
 long startSleep;                                              // A timer (counter) that's set to 'now' each time the accelerometer reports inactivity
+bool in_activity = true;                                     // Needed? 
+
+ADXL345_WE myAcc = ADXL345_WE(ADXL345_I2CADDR);
 
 
 //////////////////////////////////
@@ -115,12 +133,12 @@ void readButtons()
         buttonState[i] = reading;
         if (buttonState[i] == true)
         {
-          Serial.println("Button " + String{i} + " pressed = True");
+          PRINTLN("Button " + String{i} + " pressed = True");
           buttonPressed[i] = true;
         }
         else
         {
-          Serial.println("Button " + String{i} + " pressed = False");
+          PRINTLN("Button " + String{i} + " pressed = False");
           buttonPressed[i] = false;
         }
       }
@@ -152,7 +170,8 @@ void connectWiFi()
   // Connect to wifi
   int wifiFails = 0;
 
-  WiFi.setHostname(HOSTNAME);
+  // Hostname from here: https://docs.espressif.com/projects/arduino-esp32/en/latest/api/wifi.html
+  WiFi.setHostname(HOSTNAME);	// hostname - must be the first command, before .begin() or .mode()
   WiFi.mode(WIFI_STA);
   WiFi.begin(SSID, PASSWORD);
   WiFi.setTxPower(WIFI_POWER_5dBm);
@@ -161,22 +180,22 @@ void connectWiFi()
   // If not connected in 1 second, restart
   while(WiFi.status() != WL_CONNECTED)
   {
-    Serial.println("\nWiFi connection attempt failed (" + String(wifiFails) + ")");
+    PRINTLN("\nWiFi connection attempt failed (" + String(wifiFails) + ")");
     wifiFails++;
     if (wifiFails >= 10)
     {
-      WiFi.disconnect();
-      WiFi.mode(WIFI_OFF);
-      //digitalWrite(PCB_LED, LED_OFF);
-      delay(1000);
+      //WiFi.disconnect();
+      //WiFi.mode(WIFI_OFF);
+      digitalWrite(PCB_LED, LED_OFF);
+      msPause(1000);
       // Failed 10 attempts to connect to WiFi? Go back to bed!
       //esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
       //esp_deep_sleep_start();  
     }
-    delay(100);
+    msPause(100);
   }
-  Serial.print("\nWiFi connected");
-  //digitalWrite(PCB_LED, LED_ON);
+  PRINTLN("\nWiFi connected");
+  digitalWrite(PCB_LED, LED_ON);
 
 }
 
@@ -206,8 +225,8 @@ void actionButton (uint8_t button)
   bool muteStatus;
   String volume;
   int httpResponseCode;
-
-  Serial.println("\nActioned button " + String(button));
+  
+  PRINTLN("\nActioning button " + String(button));
 
   char ZONE[8] = "main/"; // ZONE defaults to 'main'
   // make that 'zone2' if the switch is in the down position:
@@ -215,9 +234,9 @@ void actionButton (uint8_t button)
   {
     strcpy(ZONE, "zone2/");
   }
-  
+
   // STEP 1: Query
-  char QUERY[100];  // "http://nn.nn.nn.nn/YamahaExtendedControl/v1/main/setMute?enable=false" = 62 chars
+  char QUERY[100];  // e.g. "http://nn.nn.nn.nn/YamahaExtendedControl/v1/main/setMute?enable=false" = 62 chars, so 100 is plenty sufficient
   strcpy(QUERY, SERVERNAME);
   strcat(QUERY, ZONE);
   strcat(QUERY, getStatus);
@@ -225,24 +244,24 @@ void actionButton (uint8_t button)
   httpResponseCode = http.GET();
   if (httpResponseCode == 200 )
   {
-    Serial.print("HTTP Response code: ");
-    Serial.println(httpResponseCode);
+    PRINT("HTTP Response code: ");
+    PRINTLN(httpResponseCode);
     String response = http.getString();
-    Serial.println("HTTP response text: " + response);
+    PRINTLN("HTTP response text: " + response);
     DeserializationError error = deserializeJson(json, response);
     if (error)
     {
-      Serial.println("Failed to parse JSON");
+      PRINTLN("Failed to parse JSON");
       return;
     }
     muteStatus = (bool)json["mute"];
     volume = (String)json["volume"];
-    Serial.println("Mute is " + String(muteStatus) + ", volume is " + volume);
+    PRINTLN("Mute is " + String(muteStatus) + ", volume is " + volume);
   }
   else
   {
-    Serial.print("Error code: ");
-    Serial.println(httpResponseCode);
+    PRINT("Error code: ");
+    PRINTLN(httpResponseCode);
     return;
   }
   http.end();
@@ -267,7 +286,7 @@ void actionButton (uint8_t button)
   {
     // It must be UP or DOWN
 
-    //Serial.println("ECHO Mute is " + String(muteStatus) + ", volume is " + volume);
+    //PRINTLN("ECHO Mute is " + String(muteStatus) + ", volume is " + volume);
     //strcat(QUERY, volume.c_str());   //  nn
 
     if (button == 0)
@@ -281,8 +300,8 @@ void actionButton (uint8_t button)
     strcat(QUERY, volumeStep); // nn
   }
 
-  Serial.print("I'm going to send: ");
-  Serial.println(QUERY);
+  PRINT("I'm going to send: ");
+  PRINTLN(QUERY);
   
 
   //STEP 3: send it!
@@ -290,20 +309,31 @@ void actionButton (uint8_t button)
   httpResponseCode = http.GET();
   if (httpResponseCode == 200 )
   {
-    Serial.print("HTTP Response code: ");
-    Serial.println(httpResponseCode);
+    PRINT("HTTP Response code: ");
+    PRINTLN(httpResponseCode);
     String response = http.getString();
-    Serial.println(response);
+    PRINTLN(response);
   }
   else
   {
-    Serial.print("Error code: ");
-    Serial.println(httpResponseCode);
+    PRINT("Error code: ");
+    PRINTLN(httpResponseCode);
     return;
   }
  
   // Free resources
   http.end();
+}
+
+void msPause(int pauseFor)
+{
+  unsigned long entryTime = millis();
+  unsigned long currentTime = millis();
+
+  while (currentTime - entryTime < (long)pauseFor)
+  {
+    currentTime = millis();
+  }
 }
 
 //////////////////////////////////
@@ -314,6 +344,7 @@ void actionButton (uint8_t button)
 //////////////////////////////////
 //           START ISRs         //
 //////////////////////////////////
+
 
 //////////////////////////////////
 //             END ISRs         //
@@ -326,95 +357,74 @@ void actionButton (uint8_t button)
 
 void setup()
 {
-  // Use the Serial monitor to view time/date output
-  // LEAVE ALL THE SERIAL LINES COMMENTED-OUT IN PRODUCTION.
-  // They're left here for short-term debugging use ONLY
-  Serial.begin(9600);
-  Serial.println( F(""));
-  Serial.println( F("Hello. I've just booted"));
+  Wire.begin(); // I2C for the accelerometer
+  
+  #ifdef DEBUGMODE
+    Serial.begin(9600);
+    msPause(4000);                                   // IMPORTANT: remove this delay in production, otherwise it significantly slows every wake-up!
+    Serial.println( F(""));
+    Serial.println( F("Hello. I've just booted"));
+  #endif
 
+  
   pinMode(LED_BUILTIN, OUTPUT); // The on-board User LED
   pinMode(PCB_LED,  OUTPUT);    // The status LED above the buttons
   pinMode(BUTTON_UP,   INPUT_PULLDOWN);
   pinMode(BUTTON_MUTE, INPUT_PULLDOWN);
   pinMode(BUTTON_DOWN, INPUT_PULLDOWN);
-  pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
   pinMode(INTERRUPT_PIN, INPUT);
+  pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
 
-  // Flash LED on wakeup
+  // DEBUGMODE: flash LED on wakeup
   digitalWrite(PCB_LED, LED_ON);
   msPause(40);
   digitalWrite(PCB_LED, LED_OFF);
+
+  digitalWrite(LED_BUILTIN, LED_OFF); // Disable to conserve battery
   
   esp_sleep_wakeup_cause_t wakeup_reason;
   wakeup_reason = esp_sleep_get_wakeup_cause();
 
   switch (wakeup_reason) {
-    case ESP_SLEEP_WAKEUP_EXT0:     Serial.println("Wakeup caused by external signal using RTC_IO"); break;
-    case ESP_SLEEP_WAKEUP_EXT1:     Serial.println("Wakeup caused by external signal using RTC_CNTL"); break;
-    case ESP_SLEEP_WAKEUP_TIMER:    Serial.println("Wakeup caused by timer"); break;
-    case ESP_SLEEP_WAKEUP_TOUCHPAD: Serial.println("Wakeup caused by touchpad"); break;
-    case ESP_SLEEP_WAKEUP_ULP:      Serial.println("Wakeup caused by ULP program"); break;
-    default:                        Serial.printf("Wakeup was not caused by deep sleep: %d\n", wakeup_reason); break;
+    
+    case ESP_SLEEP_WAKEUP_EXT0:     PRINTLN("Wakeup caused by external signal using RTC_IO"); break;
+    case ESP_SLEEP_WAKEUP_EXT1:     PRINTLN("Wakeup caused by external signal using RTC_CNTL"); break;
+    case ESP_SLEEP_WAKEUP_TIMER:    PRINTLN("Wakeup caused by timer"); break;
+    case ESP_SLEEP_WAKEUP_TOUCHPAD: PRINTLN("Wakeup caused by touchpad"); break;
+    case ESP_SLEEP_WAKEUP_ULP:      PRINTLN("Wakeup caused by ULP program"); break;
+    default:                        PRINTF("Wakeup was not caused by deep sleep: %d\n", wakeup_reason); break;
   }
-  
-  if (wakeup_reason == 0)
+
+  if (wakeup_reason == ESP_SLEEP_WAKEUP_UNDEFINED)
   {
-    // This is a power-On "wakeup", as distinct from a wake from sleep.
+    // This is a power-On "wakeup"- it was was not caused by exit from deep sleep.
     // The accelerometer needs to be initialised.
-    Serial.println( F("This is a power-On scenario"));
-    /* --------------------------------------------------------------*/
-    // Setup the accelerometer. This is straight from the examples:
-    adxl.powerOn();                     // Power on the ADXL345
+    PRINTLN("This is a power-On scenario. Initialising the accelerometer");
 
-    adxl.setRangeSetting(16);            // Give the range settings
-                                        // Accepted values are 2g, 4g, 8g or 16g
-                                        // Higher Values = Wider Measurement Range
-                                        // Lower Values = Greater Sensitivity
-  
-    adxl.setActivityXYZ(1, 1, 1);       // Set to activate movement detection in the axes "adxl.setActivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
-    adxl.setActivityThreshold(75);      // 62.5mg per increment   // Set activity   // Inactivity thresholds (0-255)
-  
-    adxl.setInactivityXYZ(0, 0, 0);     // Set to detect inactivity in all the axes "adxl.setInactivityXYZ(X, Y, Z);" (1 == ON, 0 == OFF)
-    adxl.setInactivityThreshold(75);    // 62.5mg per increment   // Set inactivity // Inactivity thresholds (0-255)
-    adxl.setTimeInactivity(10);         // How many seconds of no activity is inactive?
-
-    adxl.setTapDetectionOnXYZ(0, 0, 0); // Detect taps in the directions turned ON "adxl.setTapDetectionOnX(X, Y, Z);" (1 == ON, 0 == OFF)
-  
-    // Set values for what is considered a TAP and what is a DOUBLE TAP (0-255)
-    adxl.setTapThreshold(50);           // 62.5 mg per increment. ("A Value of 0 May Result in Undesirable Behavior")
-    adxl.setTapDuration(0);             // 0 disables tap
-    adxl.setDoubleTapLatency(0);        // 0 disables double tap
-    adxl.setDoubleTapWindow(0);         // 0 disables double tap
-  
-    // Set values for what is considered FREE FALL (0-255)
-    adxl.setFreeFallThreshold(9);       // (5 - 9) recommended - 62.5mg per increment
-    adxl.setFreeFallDuration(30);       // (20 - 70) recommended - 5ms per increment
-  
-    // Set ACTIVITY & INACTIVITY to use INT1, and tap/freefall (unused) to INT2 (also unused)
-    adxl.setImportantInterruptMapping(2, 2, 2, 1, 2);     // Sets "adxl.setEveryInterruptMapping(single tap, double tap, free fall, activity, inactivity);" 
-                                                          // Accepts only 1 or 2 values for pins INT1 and INT2. This chooses the pin on the ADXL345 to use for Interrupts.
-                                                          // This library may have a problem using INT2 pin. Default to INT1 pin.
-    
-    // Turn on Interrupts for each mode (1 == ON, 0 == OFF)
-    adxl.InactivityINT(0);  // We don't monitor inactivity - we simply wait for a timer to count up a period of no more reports of 'activity'
-                            // This comment highlights that InactivityINT will WAKE the host from sleep: https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library/issues/19#issuecomment-1044310335
-    adxl.ActivityINT(1);
-    adxl.FreeFallINT(0);
-    adxl.doubleTapINT(0);
-    adxl.singleTapINT(0);
-    
-    adxl.setRate(100);     // 50uA consumption in Low Power Mode. (Table 8)
-    adxl.setLowPower(1);   // This is setting the AUTO_SLEEP bit
+    myAcc.init();
+    myAcc.setLowPower(true);
+    myAcc.setDataRate(ADXL345_DATA_RATE_50); // A slow data rate is fine for this application
+    myAcc.setRange(ADXL345_RANGE_2G);
+    myAcc.setActivityParameters(ADXL345_AC_MODE, ADXL345_XYZ, 0.8);
+    myAcc.setInactivityParameters(ADXL345_AC_MODE, ADXL345_XYZ, 0.8, 10);
+    myAcc.setInterrupt(ADXL345_ACTIVITY, INT_PIN_1); // Fire INT1 on activity
+    myAcc.setInterrupt(ADXL345_INACTIVITY, INT_PIN_1); // Fire INT1 on activity
+    myAcc.setAutoSleep(true, ADXL345_WUP_FQ_2);      // Wake up twice a second for a reading - disabled 8th Sept 2025 while debugging
+    myAcc.readAndClearInterrupts();
   }
   else
   {
-    //Serial.printf("Woken up from deep sleep. Reasoncode: %d\n",wakeup_reason);
-    Serial.printf("Skipping accelerometer initialisation");
+    //PRINTF("Woken up from deep sleep. Reasoncode: %d\n",wakeup_reason);
+    PRINTLN("Skipping accelerometer initialisation");
   }
 
-  // Connect to WiFi.
+  // Connect to WiFi
   connectWiFi();
+
+  // setup sleep for GPIO
+  esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+  rtc_gpio_pullup_dis(WAKEUP_GPIO);
+  rtc_gpio_pulldown_en(WAKEUP_GPIO);
 
   startSleep = millis();    // Start/reset the sleep timer
 }
@@ -428,18 +438,27 @@ void loop()
   
   static bool buttonActioned[3] = {false, false, false}; // Set when this code actions a new press of the button, reset when the button is released
   static uint8_t i;                                // Used when I loop through all three buttons
-  
-  byte interrupts = adxl.getInterruptSource();
-  if(adxl.triggered(interrupts, ADXL345_DATA_READY))
+   
+  byte intSource = myAcc.readAndClearInterrupts();
+  if(myAcc.checkInterrupt(intSource, ADXL345_ACTIVITY))
   {
-    // "The DATA_READY bit is set when new data is available and is cleared when no new data is available."
-    if(adxl.triggered(interrupts, ADXL345_ACTIVITY))
-    {
-      startSleep = millis();    // Start/reset the sleep timer
-      Serial.println( F("WHO MOVED ME?"));
+    startSleep = millis();    // Start/reset the sleep timer
+    PRINTLN("WHO MOVED ME?");
+    if(!myAcc.isAsleep())
+    {        //check the asleep bit
+      PRINTLN("I am awake!");
     }
   }
-
+     
+  if(myAcc.checkInterrupt(intSource, ADXL345_INACTIVITY))
+  {
+    PRINTLN("Inactivity!");
+    if(myAcc.isAsleep())
+    {
+      PRINTLN("I am sleeping...");
+    }
+  }
+ 
   readButtons(); // Read the buttons
   for (i = 0; i < 3; i++)
   {
@@ -447,9 +466,10 @@ void loop()
     {
       if (buttonActioned[i] == false)
       {
+        PRINTLN("Actioning button press");
         actionButton(i);
         buttonActioned[i] = true;
-        startSleep = millis();    // This shouldn't be needed here!
+        startSleep = millis();    // Reset the sleep timer each time a button is pressed. Movement is assumed, but not guaranteed
       }
     }
     else
@@ -464,13 +484,15 @@ void loop()
     // ni ni!
     if (WiFi.status() == WL_CONNECTED)
     {
+      PRINTLN("Turning WiFi off");
       WiFi.disconnect();
       WiFi.mode(WIFI_OFF);
+      digitalWrite(PCB_LED, LED_OFF);
     }
-    digitalWrite(PCB_LED, LED_OFF);
-    Serial.println( F("Going to sleep now. Ni ni."));
-    delay(4000);
-    esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+    //digitalWrite(PCB_LED, LED_OFF);
+    PRINTLN("Going to sleep now. Ni ni.");
+    msPause(1000);
+    myAcc.readAndClearInterrupts();
     esp_deep_sleep_start();  
   }
   else
@@ -482,7 +504,6 @@ void loop()
       connectWiFi();
     }
     //digitalWrite(LED_BUILTIN, false); // LED On - only enabled when debugging
-    digitalWrite(PCB_LED, LED_ON);
-    //Serial.println( F("!"));
+    //PRINTLN("!");
   }
 }
