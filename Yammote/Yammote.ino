@@ -21,7 +21,7 @@ Suppressing println when deployed: https://forum.arduino.cc/t/why-the-code-using
 */
 /*****************************************************************************/
 
-#define DEBUGMODE
+//#define DEBUGMODE
 
 #ifdef DEBUGMODE
   #define DEBUG_PRINTLN(x) Serial.println(x)  //HWCDCSerial.println(x)
@@ -69,9 +69,9 @@ Suppressing println when deployed: https://forum.arduino.cc/t/why-the-code-using
 //    CONSTANTS  DECLARATION    //
 //////////////////////////////////
 // My Wi-Fi settings.
-const char* SSID = "TODO";                           // Your wifi SSID
-const char* PASSWORD = "TODO";                       // Your wifi password
-const char* HOSTNAME = "yammote";                    // Your device hostname  (for the WiFi to pass to DHCP)
+const char* SSID = "TODO";                           // Your Wi-Fi SSID
+const char* PASSWORD = "TODO";                       // Your Wi-Fi password
+const char* HOSTNAME = "yammote";                    // Your device hostname  (for the Wi-Fi to pass to DHCP)
 
 // Server values
 // These will be glued together as required at run-time 
@@ -84,7 +84,7 @@ const char* volumeDown = "setVolume?volume=down&step=";
 const char* volumeStep = "2";
 
 const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if the button is pressed or released
-const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting WiFi and sleeping the ESP32
+const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting Wi-Fi and sleeping the ESP32
 
 
 //////////////////////////////////
@@ -162,9 +162,9 @@ void readButtons()
 
 void connectWiFi()
 {
-  // Connect to wifi
+  // Connect to Wi-Fi
   int wifiFails = 0;
-
+  DEBUG_PRINTLN("--- CONNECTING TO Wi-Fi");
   // Hostname from here: https://docs.espressif.com/projects/arduino-esp32/en/latest/api/wifi.html
   WiFi.setHostname(HOSTNAME);	// hostname - must be the first command, before .begin() or .mode()
   WiFi.mode(WIFI_STA);
@@ -183,13 +183,13 @@ void connectWiFi()
       //WiFi.mode(WIFI_OFF);
       digitalWrite(PCB_LED, LED_OFF);
       msPause(1000);
-      // Failed 10 attempts to connect to WiFi? Go back to bed!
+      // Failed 10 attempts to connect to Wi-Fi? Go back to bed!
       //esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
       //esp_deep_sleep_start();  
     }
     msPause(100);
   }
-  DEBUG_PRINTLN("\nWiFi connected");
+  DEBUG_PRINTLN("\n---- Wi-Fi connected");
   digitalWrite(PCB_LED, LED_ON);
 
 }
@@ -215,7 +215,7 @@ void actionButton (uint8_t button)
   */
 
   HTTPClient http;
-  DynamicJsonDocument json(1023);  // Should be heaps. Our RXV-7A responds with 633 char's for main, and only 400 for Zone2
+  DynamicJsonDocument json(1023);  // Should be heaps. Our RXV-6A responds with 633 char's for main, and only 400 for Zone2
   
   bool muteStatus;
   String volume;
@@ -355,7 +355,7 @@ void setup()
   Wire.begin(); // I2C for the accelerometer
   
   #ifdef DEBUGMODE
-    Serial.begin(9600);
+    Serial.begin(115200);
     msPause(1000);                                   // IMPORTANT: remove this delay in production, otherwise it significantly slows every wake-up!
     Serial.println("");
     Serial.println("Hello. I've just booted");
@@ -396,7 +396,7 @@ void setup()
   myAcc.setLinkBit(false);
   myAcc.readAndClearInterrupts();
 
-  // Connect to WiFi
+  // Connect to Wi-Fi
   connectWiFi();
 
   // setup sleep for GPIO
@@ -477,7 +477,7 @@ void loop()
   }
   else
   {
-    // We're awake. Maintain a WiFi connection
+    // We're awake. Maintain a Wi-Fi connection
     if (WiFi.status() != WL_CONNECTED)
     {
       digitalWrite(PCB_LED, LED_OFF);
