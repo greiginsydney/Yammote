@@ -21,7 +21,7 @@ Suppressing println when deployed: https://forum.arduino.cc/t/why-the-code-using
 */
 /*****************************************************************************/
 
-//#define DEBUGMODE
+#define DEBUGMODE
 
 #ifdef DEBUGMODE
   #define DEBUG_PRINTLN(x) Serial.println(x)  //HWCDCSerial.println(x)
@@ -344,6 +344,18 @@ void flashLed(int flashes, int speed)
   }
 }
 
+// Shamelessly lifted from here: https://wiki.seeedstudio.com/check_battery_voltage/
+void batteryTest()
+{
+  uint32_t Vbatt = 0;
+  for(int i = 0; i < 16; i++) {
+    Vbatt = Vbatt + analogReadMilliVolts(BATTERY_SENSE); // ADC with correction   
+  }
+  float Vbattf = 2 * Vbatt / 16 / 1000.0;     // attenuation ratio 1/2, mV --> V
+  DEBUG_PRINTLN_XY(Vbattf, 3);
+  if (Vbattf < 3.5) { flashLed(8, 80);}
+}
+
 //////////////////////////////////
 //         END FUNCTIONS        //
 //////////////////////////////////
@@ -381,6 +393,7 @@ void setup()
   pinMode(BUTTON_DOWN, INPUT_PULLDOWN);
   pinMode(INTERRUPT_PIN, INPUT);
   pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
+  pinMode(BATTERY_SENSE, INPUT);
 
   // Flash LED on wakeup
   flashLed(1, 60);
@@ -480,6 +493,7 @@ void loop()
       digitalWrite(PCB_LED, LED_OFF);
     }
     //digitalWrite(PCB_LED, LED_OFF);
+    batteryTest();
     DEBUG_PRINTLN("Going to sleep now. Ni ni.");
     myAcc.setAutoSleep(true, ADXL345_WUP_FQ_2);      // Wake up twice a second for a reading
     msPause(100);
