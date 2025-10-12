@@ -333,6 +333,17 @@ void msPause(int pauseFor)
   }
 }
 
+void flashLed(int flashes, int speed)
+{
+  for (int i = 1; i <= flashes; i++)
+  {
+    digitalWrite(PCB_LED, LED_ON); // LED ON
+    msPause (speed);
+    digitalWrite(PCB_LED, LED_OFF); // LED OFF
+    msPause (speed);
+  }
+}
+
 //////////////////////////////////
 //         END FUNCTIONS        //
 //////////////////////////////////
@@ -372,9 +383,7 @@ void setup()
   pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
 
   // Flash LED on wakeup
-  digitalWrite(PCB_LED, LED_ON);
-  msPause(40);
-  digitalWrite(PCB_LED, LED_OFF);
+  flashLed(1, 60);
 
   digitalWrite(LED_BUILTIN, LED_OFF); // Disable the on-board LED to conserve battery
   
