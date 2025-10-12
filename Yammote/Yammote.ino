@@ -18,6 +18,7 @@ https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library
 https://www.analog.com/media/en/technical-documentation/data-sheets/ADXL345.pdf
 https://randomnerdtutorials.com/esp32-deep-sleep-arduino-ide-wake-up-sources/
 Suppressing println when deployed: https://forum.arduino.cc/t/why-the-code-using-serial-println-compiles-without-serial-begin/413929/9
+YamahaExtendedControl Protocol: https://github.com/honnel/yamaha-commands
 */
 /*****************************************************************************/
 
@@ -76,8 +77,8 @@ const char* PASSWORD = "TODO";                       // Your Wi-Fi password
 const char* HOSTNAME = "yammote";                    // Your device hostname  (for the Wi-Fi to pass to DHCP)
 
 // Server values
-// These will be glued together as required at run-time 
-const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/"; // Zone will be added later. Syntax = ../v1/main/.. or ../v1/zone2/.."
+// These will be glued together as required at run-time
+const char* SERVERNAME = "http://TODO/YamahaExtendedControl/v1/"; // Zone will be added later. Syntax = ../v1/main/.. or ../v1/zone2/.."
 const char* getStatus  = "getStatus";
 const char* muteOn     = "setMute?enable=true";
 const char* muteOff    = "setMute?enable=false";
@@ -282,10 +283,7 @@ void actionButton (uint8_t button)
   else
   {
     // It must be UP or DOWN
-
     //DEBUG_PRINTLN("ECHO Mute is " + String(muteStatus) + ", volume is " + volume);
-    //strcat(QUERY, volume.c_str());   //  nn
-
     if (button == 0)
     {
       strcat(QUERY, volumeUp);   // "setVolume?volume=up&step="
@@ -492,7 +490,6 @@ void loop()
       WiFi.mode(WIFI_OFF);
       digitalWrite(PCB_LED, LED_OFF);
     }
-    //digitalWrite(PCB_LED, LED_OFF);
     batteryTest();
     DEBUG_PRINTLN("Going to sleep now. Ni ni.");
     myAcc.setAutoSleep(true, ADXL345_WUP_FQ_2);      // Wake up twice a second for a reading
@@ -508,7 +505,5 @@ void loop()
       digitalWrite(PCB_LED, LED_OFF);
       connectWiFi();
     }
-    //digitalWrite(LED_BUILTIN, false); // LED On - only enabled when debugging
-    //DEBUG_PRINTLN("!");
   }
 }
