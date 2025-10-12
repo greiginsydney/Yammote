@@ -25,8 +25,10 @@ Suppressing println when deployed: https://forum.arduino.cc/t/why-the-code-using
 
 #ifdef DEBUGMODE
   #define DEBUG_PRINTLN(x) Serial.println(x)  //HWCDCSerial.println(x)
+  #define DEBUG_PRINTLN_XY(x, y) Serial.println(x, y)  //HWCDCSerial.println(x)
 #else
   #define DEBUG_PRINTLN(x)
+  #define DEBUG_PRINTLN_XY(x, y)
 #endif
 
 //Libraries.
