@@ -87,7 +87,7 @@ const char* volumeStep = "2";
 
 const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if the button is pressed or released
 const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting Wi-Fi and sleeping the ESP32
-
+const float LOWBATTERY = 3.2;                        // The battery voltage below which the LED will flash a warning before the Yammote goes to sleep
 
 //////////////////////////////////
 //    VARIABLE DECLARATION      //
@@ -353,7 +353,7 @@ void batteryTest()
   }
   float Vbattf = 2 * Vbatt / 16 / 1000.0;     // attenuation ratio 1/2, mV --> V
   DEBUG_PRINTLN_XY(Vbattf, 3);
-  if (Vbattf < 3.5) { flashLed(8, 80);}
+  if (Vbattf < LOWBATTERY) { flashLed(8, 80);}
 }
 
 //////////////////////////////////
