@@ -86,7 +86,7 @@ const char* volumeDown = "setVolume?volume=down&step=";
 const char* volumeStep = "2";
 
 const unsigned long buttonDebounceThreshold = 50;    // Wait this many milliseconds before deciding if the button is pressed or released
-const unsigned long delaySleep = 10000;              // Wait this many milliseconds after the accelerometer goes to sleep before disconnecting Wi-Fi and sleeping the ESP32
+const unsigned int delaySleep = 20;                  // Wait for this many seconds of inactivity before disconnecting Wi-Fi and sleeping the ESP32
 const float LOWBATTERY = 3.2;                        // The battery voltage below which the LED will flash a warning before the Yammote goes to sleep
 
 //////////////////////////////////
@@ -482,7 +482,7 @@ void loop()
   }
 
   // Have it been long enough since the last reported activity?
-  if (millis() - startSleep >= delaySleep)
+  if (millis() - startSleep >= long(delaySleep * 1000))
   {
     // ni ni!
     if (WiFi.status() == WL_CONNECTED)
