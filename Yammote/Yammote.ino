@@ -215,7 +215,7 @@ void actionButton (uint8_t button)
   */
 
   HTTPClient http;
-  DynamicJsonDocument json(1023);  // Should be heaps. Our RXV-6A responds with 633 char's for main, and only 400 for Zone2
+  JsonDocument json;
   
   bool muteStatus;
   String volume;
