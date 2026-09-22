@@ -54,8 +54,8 @@ YamahaExtendedControl Protocol: https://github.com/honnel/yamaha-commands
 #define BUTTON_MUTE   2 // D1  = GPIO2
 #define BUTTON_DOWN   3 // D2  = GPIO3
 #define INTERRUPT_PIN 4 // D3  = GPIO4 - wired to INT1 on the ADXL345
-#define SDA           5 // D4  = GPIO4 - mapped in software, no need to declare here.
-#define SCL           6 // D5  = GPIO6 -  "
+//      SDA           5 // D4  = GPIO5 - mapped in software, no need to declare here.
+//      SCL           6 // D5  = GPIO6 -  "
 #define UNUSED_D6    43 // D6  = GPIO43 - saved for later
 #define UNUSED_D7    44 // D7  = GPIO44 -  "
 #define ZONE_SWITCH   7 // D8  = GPIO7
