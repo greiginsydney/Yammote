@@ -200,10 +200,12 @@ void connectWiFi()
 void actionButton (uint8_t button)
 {
   /*
-  The Yammy won't let you simply toggle mute, or step the volume up or down.
+  The Yammy won't let you simply toggle mute.
   You instead need to query the current status of the zone and then make the required change.
-  For volume you can specify a new volume value or repeat the current volume and follow with 
-  either a numeric step value, or "up"/"down". If the latter, the default step value will be applied.
+  For volume you can:
+    - specify a new absolute volume value; or
+    - specify volume= "up"/"down". The default step value will be applied.
+    - specify volume= "up"/"down" followed by a step value. This is what we're doing here.
   
   button: 0 == UP, 1 == MUTE, 2 == DOWN
 
