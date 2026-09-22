@@ -22,7 +22,7 @@ YamahaExtendedControl Protocol: https://github.com/honnel/yamaha-commands
 */
 /*****************************************************************************/
 
-#define DEBUGMODE
+#define DEBUGMODE        // Comment-out in production - if it's present it will SERIOUSLY slow every wake-up
 
 #ifdef DEBUGMODE
   #define DEBUG_PRINTLN(x) Serial.println(x)  //HWCDCSerial.println(x)
