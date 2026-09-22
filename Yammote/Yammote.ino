@@ -403,9 +403,21 @@ void setup()
 
   // setup sleep for GPIO - done here, before the first connectWiFi() call below, so a
   // Wi-Fi failure on first boot can still safely deep-sleep with the wake pin configured
-  esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+  // -----------------
+  // Wake source: UP, MUTE, or the accelerometer's INT1 going HIGH will wake the ESP32.
+  // BUTTON_DOWN (GPIO3) is deliberately left out - it's one of the S3's strapping pins
+  // (JTAG source select), and holding it high across a deep-sleep wake/reset isn't
+  // something to risk without checking the datasheet's strapping table first. Waking
+  // via UP or MUTE is enough to recover from an accelerometer init failure.
+  uint64_t wakeupMask = (1ULL << BUTTON_UP) | (1ULL << BUTTON_MUTE) | (1ULL << WAKEUP_GPIO);
+  esp_sleep_enable_ext1_wakeup(wakeupMask, ESP_EXT1_WAKEUP_ANY_HIGH);
+
   rtc_gpio_pullup_dis(WAKEUP_GPIO);
   rtc_gpio_pulldown_en(WAKEUP_GPIO);
+  rtc_gpio_pullup_dis((gpio_num_t)BUTTON_UP);
+  rtc_gpio_pulldown_en((gpio_num_t)BUTTON_UP);
+  rtc_gpio_pullup_dis((gpio_num_t)BUTTON_MUTE);
+  rtc_gpio_pulldown_en((gpio_num_t)BUTTON_MUTE);
 
   // Flash LED on wakeup
   flashLed(1, 60);
@@ -414,11 +426,13 @@ void setup()
   
   if (myAcc.init())
   {
-    DEBUG_PRINTLN("Initialised OK");
+    DEBUG_PRINTLN("ADXL345_WE initialised OK");
   }
   else
   {
-    DEBUG_PRINTLN("Initialise FAILED");
+    DEBUG_PRINTLN("ADXL345_WE initialise FAILED");
+    flashLed(6, 60);
+    goToSleep();
   }
 
   myAcc.setLowPower(true);
