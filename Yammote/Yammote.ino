@@ -146,7 +146,6 @@ void readButtons()
   }
 }
 
-
 /*
  *  Available ESP32 RF power parameters:
     WIFI_POWER_19_5dBm    // 19.5dBm
@@ -182,19 +181,13 @@ void connectWiFi()
     wifiFails++;
     if (wifiFails >= 10)
     {
-      //WiFi.disconnect();
-      //WiFi.mode(WIFI_OFF);
-      digitalWrite(PCB_LED, LED_OFF);
-      msPause(1000);
       // Failed 10 attempts to connect to Wi-Fi? Go back to bed!
-      //esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
-      //esp_deep_sleep_start();  
+      goToSleep();
     }
     msPause(100);
   }
   DEBUG_PRINTLN("\n---- Wi-Fi connected");
   digitalWrite(PCB_LED, LED_ON);
-
 }
 
 void actionButton (uint8_t button)
@@ -352,6 +345,22 @@ void batteryTest()
   if (Vbattf < LOWBATTERY) { flashLed(8, 80);}
 }
 
+void goToSleep()
+{
+  if (WiFi.status() == WL_CONNECTED)
+  {
+    DEBUG_PRINTLN("Turning WiFi off");
+    WiFi.disconnect();
+  }
+  WiFi.mode(WIFI_OFF);
+  digitalWrite(PCB_LED, LED_OFF);
+  myAcc.setAutoSleep(true, ADXL345_WUP_FQ_2);      // Wake up twice a second for a reading
+  msPause(100);
+  myAcc.readAndClearInterrupts();
+  DEBUG_PRINTLN("Going to sleep now. Ni ni.");
+  esp_deep_sleep_start();
+}
+
 //////////////////////////////////
 //         END FUNCTIONS        //
 //////////////////////////////////
@@ -391,6 +400,12 @@ void setup()
   pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
   pinMode(BATTERY_SENSE, INPUT);
 
+  // setup sleep for GPIO - done here, before the first connectWiFi() call below, so a
+  // Wi-Fi failure on first boot can still safely deep-sleep with the wake pin configured
+  esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+  rtc_gpio_pullup_dis(WAKEUP_GPIO);
+  rtc_gpio_pulldown_en(WAKEUP_GPIO);
+
   // Flash LED on wakeup
   flashLed(1, 60);
 
@@ -419,15 +434,9 @@ void setup()
   // Connect to Wi-Fi
   connectWiFi();
 
-  // setup sleep for GPIO
-  esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
-  rtc_gpio_pullup_dis(WAKEUP_GPIO);
-  rtc_gpio_pulldown_en(WAKEUP_GPIO);
-
   startSleep = millis();    // Start/reset the sleep timer
   myAcc.readAndClearInterrupts();
 }
-
 
 void loop()
 {
@@ -480,20 +489,8 @@ void loop()
   // Have it been long enough since the last reported activity?
   if (millis() - startSleep >= long(delaySleep * 1000))
   {
-    // ni ni!
-    if (WiFi.status() == WL_CONNECTED)
-    {
-      DEBUG_PRINTLN("Turning WiFi off");
-      WiFi.disconnect();
-      WiFi.mode(WIFI_OFF);
-      digitalWrite(PCB_LED, LED_OFF);
-    }
     batteryTest();
-    DEBUG_PRINTLN("Going to sleep now. Ni ni.");
-    myAcc.setAutoSleep(true, ADXL345_WUP_FQ_2);      // Wake up twice a second for a reading
-    msPause(100);
-    myAcc.readAndClearInterrupts();
-    esp_deep_sleep_start();  
+    goToSleep();
   }
   else
   {
