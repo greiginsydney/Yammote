@@ -347,7 +347,7 @@ void batteryTest()
   for(int i = 0; i < 16; i++) {
     Vbatt = Vbatt + analogReadMilliVolts(BATTERY_SENSE); // ADC with correction   
   }
-  float Vbattf = 2 * Vbatt / 16 / 1000.0;     // attenuation ratio 1/2, mV --> V
+  float Vbattf = (2.0 * Vbatt) / 16 / 1000.0;     // attenuation ratio 1/2, mV --> V
   DEBUG_PRINTLN_XY(Vbattf, 3);
   if (Vbattf < LOWBATTERY) { flashLed(8, 80);}
 }
