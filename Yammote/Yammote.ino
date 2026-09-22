@@ -182,6 +182,7 @@ void connectWiFi()
     if (wifiFails >= 10)
     {
       // Failed 10 attempts to connect to Wi-Fi? Go back to bed!
+      flashLed(4, 80);
       goToSleep();
     }
     msPause(100);
