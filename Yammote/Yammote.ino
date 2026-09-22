@@ -209,12 +209,12 @@ void actionButton (uint8_t button)
 
   These have been already declared up the top as Globals, just repeated here for reference:
   const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/"; 
-  const char* muteOn  = "setMute?enable=true";
-  const char* muteOff = "setMute?enable=false";
-  const char* getStatus = "getStatus";
-  const char* setVolume = "setVolume?volume=";
-  const char* volumeUp = "&step=1";
-  const char* volumeDown = "&step=-1";
+  const char* getStatus  = "getStatus";
+  const char* muteOn     = "setMute?enable=true";
+  const char* muteOff    = "setMute?enable=false";
+  const char* volumeUp   = "setVolume?volume=up&step=";
+  const char* volumeDown = "setVolume?volume=down&step=";
+  const char* volumeStep = "2";
   */
 
   HTTPClient http;
