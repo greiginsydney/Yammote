@@ -228,6 +228,7 @@ void actionButton (uint8_t button)
   
   DEBUG_PRINTLN("\nActioning button " + String(button));
 
+  char QUERY[100];  // e.g. "http://nn.nn.nn.nn/YamahaExtendedControl/v1/main/setMute?enable=false" = 62 chars, so 100 is plenty sufficient
   char ZONE[8] = "main/"; // ZONE defaults to 'main'
   // make that 'zone2' if the switch is in the down position:
   if (digitalRead(ZONE_SWITCH) == true)
@@ -235,44 +236,41 @@ void actionButton (uint8_t button)
     strcpy(ZONE, "zone2/");
   }
 
-  // STEP 1: Query
-  char QUERY[100];  // e.g. "http://nn.nn.nn.nn/YamahaExtendedControl/v1/main/setMute?enable=false" = 62 chars, so 100 is plenty sufficient
   strcpy(QUERY, SERVERNAME);
   strcat(QUERY, ZONE);
-  strcat(QUERY, getStatus);
-  http.begin(QUERY);
-  httpResponseCode = http.GET();
-  if (httpResponseCode == 200 )
-  {
-    DEBUG_PRINTLN("HTTP Response code: ");
-    DEBUG_PRINTLN(httpResponseCode);
-    String response = http.getString();
-    DEBUG_PRINTLN("HTTP response text: " + response);
-    DeserializationError error = deserializeJson(json, response);
-    if (error)
-    {
-      DEBUG_PRINTLN("Failed to parse JSON");
-      return;
-    }
-    muteStatus = (bool)json["mute"];
-    volume = (String)json["volume"];
-    DEBUG_PRINTLN("Mute is " + String(muteStatus) + ", volume is " + volume);
-  }
-  else
-  {
-    DEBUG_PRINTLN("Error code: ");
-    DEBUG_PRINTLN(httpResponseCode);
-    return;
-  }
-  http.end();
 
-
-  // STEP 2: prepare the action command
-  strcpy(QUERY, SERVERNAME);
-  strcat(QUERY, ZONE);
   if (button == 1)
   {
-    // MUTE
+    // MUTE: query current state first, since we can only set mute to an explicit true/false, not toggle
+    strcat(QUERY, getStatus);
+    http.begin(QUERY);
+    httpResponseCode = http.GET();
+    if (httpResponseCode == 200 )
+    {
+      DEBUG_PRINTLN("HTTP Response code: ");
+      DEBUG_PRINTLN(httpResponseCode);
+      String response = http.getString();
+      DEBUG_PRINTLN("HTTP response text: " + response);
+      DeserializationError error = deserializeJson(json, response);
+      if (error)
+      {
+        DEBUG_PRINTLN("Failed to parse JSON");
+        return;
+      }
+      muteStatus = (bool)json["mute"];
+      volume = (String)json["volume"];
+      DEBUG_PRINTLN("Mute is " + String(muteStatus) + ", volume is " + volume);
+    }
+    else
+    {
+      DEBUG_PRINTLN("Error code: ");
+      DEBUG_PRINTLN(httpResponseCode);
+      return;
+    }
+    http.end();
+
+    strcpy(QUERY, SERVERNAME);
+    strcat(QUERY, ZONE);
     if ((bool)json["mute"])
     {
       strcat(QUERY, muteOff);
@@ -285,7 +283,6 @@ void actionButton (uint8_t button)
   else
   {
     // It must be UP or DOWN
-    //DEBUG_PRINTLN("ECHO Mute is " + String(muteStatus) + ", volume is " + volume);
     if (button == 0)
     {
       strcat(QUERY, volumeUp);   // "setVolume?volume=up&step="
@@ -300,8 +297,7 @@ void actionButton (uint8_t button)
   DEBUG_PRINTLN("I'm going to send: ");
   DEBUG_PRINTLN(QUERY);
   
-
-  //STEP 3: send it!
+  //Send it!
   http.begin(QUERY);
   httpResponseCode = http.GET();
   if (httpResponseCode == 200 )
@@ -317,7 +313,7 @@ void actionButton (uint8_t button)
     DEBUG_PRINTLN(httpResponseCode);
     return;
   }
- 
+
   // Free resources
   http.end();
 }
