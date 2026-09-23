@@ -298,26 +298,13 @@ void actionButton (uint8_t button)
     DEBUG_PRINTLN("Mute is " + String(muteStatus) + ", volume is " + volume);
     strcpy(QUERY, SERVERNAME);
     strcat(QUERY, zoneState ? "zone2/" : "main/");
-    if (muteStatus)
-    {
-      strcat(QUERY, muteOff);
-    }
-    else
-    {
-      strcat(QUERY, muteOn);
-    }
+    strcat(QUERY, muteStatus ? muteOff : muteOn);
   }
   else
   {
     // It must be UP or DOWN
-    if (button == 0)
-    {
-      strcat(QUERY, volumeUp);   // "setVolume?volume=up&step="
-    }
-    else
-    {
-      strcat(QUERY, volumeDown); // "setVolume?volume=down&step="
-    }
+    // "setVolume?volume=up&step="
+    strcat(QUERY, button == 0 ? volumeUp : volumeDown);
     strcat(QUERY, volumeStep); // nn
   }
 
@@ -386,42 +373,15 @@ void checkStatus(bool whichZone)
   JsonDocument json;
   char QUERY[100];  
   strcpy(QUERY, SERVERNAME);  // "http://10.10.16.12/YamahaExtendedControl/v1/"
-  if (whichZone)
-  {
-    strcat(QUERY, "zone2/");
-  }
-  else
-  {
-    strcat(QUERY, "main/");
-  }
+  strcat(QUERY, whichZone ? "zone2/" : "main/");
   strcat(QUERY, getStatus); // "getStatus"
   json = httpGet(QUERY);
   if (json.isNull())
   {
     return;   // HTTP failed, or the response wasn't valid JSON
   }
-  if (whichZone)
-  {
-    if ((String)json["power"] == "standby")
-    {
-      zone2Standby = true;
-    }
-    else
-    {
-      zone2Standby = false;
-    }
-  }
-  else
-  {
-    if ((String)json["power"] == "standby")
-    {
-      mainStandby = true;
-    }
-    else
-    {
-      mainStandby = false;
-    }
-  }
+  bool isInStandby = ((String)json["power"] == "standby");
+  if (whichZone) { zone2Standby = isInStandby; } else { mainStandby = isInStandby; }
 }
 
 //////////////////////////////////
