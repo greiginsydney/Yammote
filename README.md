@@ -17,6 +17,11 @@ A small, Wi-Fi remote control for the Yamaha surround sound processor family
 - https://yammote.com
 - https://github.com/honnel/yamaha-commands
 
+# Credits
+- OzRocky took the photos, and designed & printed the case
+- Claude.ai helped with some of the code
+
+
 <br>
 
 \- Greig.
