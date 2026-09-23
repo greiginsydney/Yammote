@@ -80,6 +80,7 @@ const char* HOSTNAME = "yammote";                    // Your device hostname  (f
 // These will be glued together as required at run-time
 const char* SERVERNAME = "http://TODO/YamahaExtendedControl/v1/"; // Zone will be added later. Syntax = ../v1/main/.. or ../v1/zone2/.."
 const char* getStatus  = "getStatus";
+const char* powerOn    = "setPower?power=on";
 const char* muteOn     = "setMute?enable=true";
 const char* muteOff    = "setMute?enable=false";
 const char* volumeUp   = "setVolume?volume=up&step=";
@@ -284,6 +285,14 @@ void actionButton (uint8_t button)
   // It's 'zone2' if the switch is in the down position:
   strcat(QUERY, zoneState ? "zone2/" : "main/");
 
+  if (zoneState ? zone2Standby : mainStandby)
+  {
+    // The currently-selected zone is in standby - turn it on
+    strcat(QUERY, powerOn);
+    json = httpGet(QUERY);
+    return; // Discard the button press and return because as the zone was off, whatever button was pressed is irrelevant
+  }
+  
   if (button == 1)
   {
     // MUTE: query current state first, since we can only set mute to an explicit true/false, not toggle
