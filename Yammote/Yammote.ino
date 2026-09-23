@@ -191,6 +191,35 @@ void connectWiFi()
   digitalWrite(PCB_LED, LED_ON);
 }
 
+JsonDocument httpGet(const char* url)
+{
+  HTTPClient http;
+  JsonDocument json;    // Decoded response value. Null if empty/err's
+  int httpResponseCode;
+  
+  http.begin(url);
+  httpResponseCode = http.GET();
+  if (httpResponseCode == 200 )
+  {
+    DEBUG_PRINTLN("HTTP Response code: ");
+    DEBUG_PRINTLN(httpResponseCode);
+    String response = http.getString();
+    DEBUG_PRINTLN("HTTP response text: " + response);
+    DeserializationError error = deserializeJson(json, response);
+    if (error)
+    {
+      DEBUG_PRINTLN("Failed to parse JSON");
+    }
+  }
+  else
+  {
+    DEBUG_PRINTLN("Error code: ");
+    DEBUG_PRINTLN(httpResponseCode);
+  }
+  http.end();
+  return json;   // null unless we actually parsed a response successfully
+}
+
 void actionButton (uint8_t button)
 {
   /*
@@ -213,12 +242,10 @@ void actionButton (uint8_t button)
   const char* volumeStep = "2";
   */
 
-  HTTPClient http;
   JsonDocument json;
   
   bool muteStatus;
   String volume;
-  int httpResponseCode;
   
   DEBUG_PRINTLN("\nActioning button " + String(button));
 
@@ -237,35 +264,17 @@ void actionButton (uint8_t button)
   {
     // MUTE: query current state first, since we can only set mute to an explicit true/false, not toggle
     strcat(QUERY, getStatus);
-    http.begin(QUERY);
-    httpResponseCode = http.GET();
-    if (httpResponseCode == 200 )
+    json = httpGet(QUERY);
+    if (json.isNull())
     {
-      DEBUG_PRINTLN("HTTP Response code: ");
-      DEBUG_PRINTLN(httpResponseCode);
-      String response = http.getString();
-      DEBUG_PRINTLN("HTTP response text: " + response);
-      DeserializationError error = deserializeJson(json, response);
-      if (error)
-      {
-        DEBUG_PRINTLN("Failed to parse JSON");
-        return;
-      }
-      muteStatus = (bool)json["mute"];
-      volume = (String)json["volume"];
-      DEBUG_PRINTLN("Mute is " + String(muteStatus) + ", volume is " + volume);
+      return;   // HTTP failed, or the response wasn't valid JSON
     }
-    else
-    {
-      DEBUG_PRINTLN("Error code: ");
-      DEBUG_PRINTLN(httpResponseCode);
-      return;
-    }
-    http.end();
-
+    muteStatus = (bool)json["mute"];
+    volume = (String)json["volume"];
+    DEBUG_PRINTLN("Mute is " + String(muteStatus) + ", volume is " + volume);
     strcpy(QUERY, SERVERNAME);
     strcat(QUERY, ZONE);
-    if ((bool)json["mute"])
+    if (muteStatus)
     {
       strcat(QUERY, muteOff);
     }
@@ -292,24 +301,8 @@ void actionButton (uint8_t button)
   DEBUG_PRINTLN(QUERY);
   
   //Send it!
-  http.begin(QUERY);
-  httpResponseCode = http.GET();
-  if (httpResponseCode == 200 )
-  {
-    DEBUG_PRINTLN("HTTP Response code: ");
-    DEBUG_PRINTLN(httpResponseCode);
-    String response = http.getString();
-    DEBUG_PRINTLN(response);
-  }
-  else
-  {
-    DEBUG_PRINTLN("Error code: ");
-    DEBUG_PRINTLN(httpResponseCode);
-    return;
-  }
-
-  // Free resources
-  http.end();
+  json = httpGet(QUERY);  // I don't care for whatever might have some back. If it failed, it's already been logged
+  return;
 }
 
 void msPause(int pauseFor)
