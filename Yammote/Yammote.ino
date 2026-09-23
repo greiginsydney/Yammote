@@ -213,7 +213,7 @@ void connectWiFi()
     if (wifiFails >= 10)
     {
       // Failed 10 attempts to connect to Wi-Fi? Go back to bed!
-      flashLed(4, 80);
+      flashLed(4, 120);
       goToSleep();
     }
     msPause(100);
@@ -357,7 +357,7 @@ void batteryTest()
   }
   float Vbattf = (2.0 * Vbatt) / 16 / 1000.0;     // attenuation ratio 1/2, mV --> V
   DEBUG_PRINTLN_XY(Vbattf, 3);
-  if (Vbattf < LOWBATTERY) { flashLed(8, 80);}
+  if (Vbattf < LOWBATTERY) { flashLed(8, 120);}
 }
 
 void goToSleep()
@@ -466,7 +466,7 @@ void setup()
   else
   {
     DEBUG_PRINTLN("ADXL345_WE initialise FAILED");
-    flashLed(6, 80);
+    flashLed(6, 120);
     goToSleep();
   }
 
