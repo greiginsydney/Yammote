@@ -304,6 +304,7 @@ void actionButton (uint8_t button)
   json = httpGet(QUERY);  // I don't care for whatever might have some back. If it failed, it's already been logged
   return;
 }
+
 void msPause(int pauseFor)
 {
   unsigned long entryTime = millis();
@@ -423,7 +424,7 @@ void setup()
   else
   {
     DEBUG_PRINTLN("ADXL345_WE initialise FAILED");
-    flashLed(6, 60);
+    flashLed(6, 80);
     goToSleep();
   }
 
