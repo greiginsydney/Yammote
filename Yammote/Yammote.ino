@@ -290,9 +290,10 @@ void actionButton (uint8_t button)
     // The currently-selected zone is in standby - turn it on
     strcat(QUERY, powerOn);
     json = httpGet(QUERY);
+    (zoneState ? zone2Standby : mainStandby) = false;   // We've just turned it on - don't power-on again on the next press
     return; // Discard the button press and return because as the zone was off, whatever button was pressed is irrelevant
   }
-  
+
   if (button == 1)
   {
     // MUTE: query current state first, since we can only set mute to an explicit true/false, not toggle
@@ -380,7 +381,7 @@ void goToSleep()
 void checkStatus(bool whichZone)
 {
   JsonDocument json;
-  char QUERY[100];  
+  char QUERY[100];
   strcpy(QUERY, SERVERNAME);  // "http://10.10.16.12/YamahaExtendedControl/v1/"
   strcat(QUERY, whichZone ? "zone2/" : "main/");
   strcat(QUERY, getStatus); // "getStatus"
