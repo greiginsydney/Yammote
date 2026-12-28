@@ -13,8 +13,11 @@ https://github.com/greiginsydney/yammote
 https://greiginsydney.com/yammote
 https://yammote.com
 
+The Yammote started as a completely hand-coded project, but the power-on code (that checks and powers up your selected zone if it's 
+not already turned on) was added by Claude.ai.
+
 References:
-https://github.com/sparkfun/SparkFun_ADXL345_Arduino_Library
+Wolfgang Ewold's "ADXL345_WE" Accelerometer library: https://github.com/wollewald/ADXL345_WE
 https://www.analog.com/media/en/technical-documentation/data-sheets/ADXL345.pdf
 https://randomnerdtutorials.com/esp32-deep-sleep-arduino-ide-wake-up-sources/
 Suppressing println when deployed: https://forum.arduino.cc/t/why-the-code-using-serial-println-compiles-without-serial-begin/413929/9
@@ -22,7 +25,7 @@ YamahaExtendedControl Protocol: https://github.com/honnel/yamaha-commands
 */
 /*****************************************************************************/
 
-#define DEBUGMODE        // Comment-out in production - if it's present it will SERIOUSLY slow every wake-up
+// #define DEBUGMODE        // Comment-out in production - if it's present it will SERIOUSLY slow every wake-up
 
 #ifdef DEBUGMODE
   #define DEBUG_PRINTLN(x) Serial.println(x)  //HWCDCSerial.println(x)
@@ -63,7 +66,7 @@ YamahaExtendedControl Protocol: https://github.com/honnel/yamaha-commands
 #define PCB_LED       9 // D10 = GPIO9
 
 #define LED_ON  LOW     // Makes the code more legible, as the PCB_LED is on when the pin is 'OFF'
-#define LED_OFF HIGH    // 
+#define LED_OFF HIGH    //
 #define WAKEUP_GPIO GPIO_NUM_4     // The ESP32 needs the 'wake on interrupt' pin defined and specified like this
 #define ADXL345_I2CADDR 0x53       // 0x53 if SDO = LOW, 0x1D if SDO = HIGH
 
@@ -80,6 +83,7 @@ const char* HOSTNAME = "yammote";                    // Your device hostname  (f
 // These will be glued together as required at run-time
 const char* SERVERNAME = "http://TODO/YamahaExtendedControl/v1/"; // Zone will be added later. Syntax = ../v1/main/.. or ../v1/zone2/.."
 const char* getStatus  = "getStatus";
+const char* powerOn    = "setPower?power=on";
 const char* muteOn     = "setMute?enable=true";
 const char* muteOff    = "setMute?enable=false";
 const char* volumeUp   = "setVolume?volume=up&step=";
@@ -100,8 +104,17 @@ unsigned long lastDebounceTime[3] = {0, 0, 0};                // The last time t
 bool buttonState[3];                                          // The current reading from the button's input pin
 bool lastButtonState[3] = {LOW, LOW, LOW};                    // The previous reading from the button's input pin
 bool buttonPressed[3] = {false, false, false};                // Becomes true when a button press has been debounced
-long startSleep;                                              // A timer (counter) that's set to 'now' each time the accelerometer reports inactivity
 
+unsigned long zoneDebounceTime = 0;                           // The last time ZONE_SWITCH's raw reading changed
+bool lastZoneReading;                                         // The previous reading from the ZONE_SWITCH
+bool zoneState;                                               // The current debounced state of ZONE_SWITCH
+bool zoneSwitchChanged = false;                               // Set true once a debounced change is confirmed; cleared by loop() after actioning it
+
+// These are set on first run (in Setup() and when-ever the Zone switch is detected to have been changed
+bool mainStandby = true;                                      // True if the Main zone is powered off (standby)
+bool zone2Standby = true;                                     // True if Zone 2 is powered off (standby)
+
+long startSleep;                                              // A timer (counter) that's set to 'now' each time the accelerometer reports inactivity
 ADXL345_WE myAcc = ADXL345_WE(ADXL345_I2CADDR);
 
 
@@ -146,6 +159,27 @@ void readButtons()
   }
 }
 
+void readZoneSwitch()
+{
+  // Same debounce logic as readButtons(), but here we act on ANY confirmed
+  // change of state, not just a rising edge - the switch has no "released" state.
+  bool reading = digitalRead(ZONE_SWITCH);
+  if (reading != lastZoneReading)
+  {
+    zoneDebounceTime = millis();
+  }
+  if ((millis() - zoneDebounceTime) > buttonDebounceThreshold)
+  {
+    if (reading != zoneState)
+    {
+      zoneState = reading;
+      zoneSwitchChanged = true;
+      DEBUG_PRINTLN("Zone switch changed, now " + String(zoneState ? "zone2" : "main"));
+    }
+  }
+  lastZoneReading = reading;
+}
+
 /*
  *  Available ESP32 RF power parameters:
     WIFI_POWER_19_5dBm    // 19.5dBm
@@ -160,7 +194,7 @@ void readButtons()
     WIFI_POWER_5dBm       //  5dBm
     WIFI_POWER_2dBm       //  2dBm
     WIFI_POWER_MINUS_1dBm // -1dBm
-*/  
+*/
 
 void connectWiFi()
 {
@@ -185,7 +219,7 @@ void connectWiFi()
       flashLed(4, 80);
       goToSleep();
     }
-    msPause(100);
+    msPause(400);
   }
   DEBUG_PRINTLN("\n---- Wi-Fi connected");
   digitalWrite(PCB_LED, LED_ON);
@@ -196,7 +230,7 @@ JsonDocument httpGet(const char* url)
   HTTPClient http;
   JsonDocument json;    // Decoded response value. Null if empty/err's
   int httpResponseCode;
-  
+
   http.begin(url);
   httpResponseCode = http.GET();
   if (httpResponseCode == 200 )
@@ -229,11 +263,11 @@ void actionButton (uint8_t button)
     - specify a new absolute volume value; or
     - specify volume= "up"/"down". The default step value will be applied.
     - specify volume= "up"/"down" followed by a step value. This is what we're doing here.
-  
+
   button: 0 == UP, 1 == MUTE, 2 == DOWN
 
   These have been already declared up the top as Globals, just repeated here for reference:
-  const char* SERVERNAME = "http://10.10.16.12/YamahaExtendedControl/v1/"; 
+  const char* SERVERNAME = "http://YourYammy/YamahaExtendedControl/v1/";
   const char* getStatus  = "getStatus";
   const char* muteOn     = "setMute?enable=true";
   const char* muteOff    = "setMute?enable=false";
@@ -243,22 +277,25 @@ void actionButton (uint8_t button)
   */
 
   JsonDocument json;
-  
+
   bool muteStatus;
   String volume;
-  
+
   DEBUG_PRINTLN("\nActioning button " + String(button));
 
   char QUERY[100];  // e.g. "http://nn.nn.nn.nn/YamahaExtendedControl/v1/main/setMute?enable=false" = 62 chars, so 100 is plenty sufficient
-  char ZONE[8] = "main/"; // ZONE defaults to 'main'
-  // make that 'zone2' if the switch is in the down position:
-  if (digitalRead(ZONE_SWITCH) == true)
-  {
-    strcpy(ZONE, "zone2/");
-  }
-
   strcpy(QUERY, SERVERNAME);
-  strcat(QUERY, ZONE);
+  // It's 'zone2' if the switch is in the down position:
+  strcat(QUERY, zoneState ? "zone2/" : "main/");
+
+  if (zoneState ? zone2Standby : mainStandby)
+  {
+    // The currently-selected zone is in standby - turn it on
+    strcat(QUERY, powerOn);
+    json = httpGet(QUERY);
+    (zoneState ? zone2Standby : mainStandby) = false;   // We've just turned it on - don't power-on again on the next press
+    return; // Discard the button press and return because as the zone was off, whatever button was pressed is irrelevant
+  }
 
   if (button == 1)
   {
@@ -273,33 +310,20 @@ void actionButton (uint8_t button)
     volume = (String)json["volume"];
     DEBUG_PRINTLN("Mute is " + String(muteStatus) + ", volume is " + volume);
     strcpy(QUERY, SERVERNAME);
-    strcat(QUERY, ZONE);
-    if (muteStatus)
-    {
-      strcat(QUERY, muteOff);
-    }
-    else
-    {
-      strcat(QUERY, muteOn);
-    }
+    strcat(QUERY, zoneState ? "zone2/" : "main/");
+    strcat(QUERY, muteStatus ? muteOff : muteOn);
   }
   else
   {
     // It must be UP or DOWN
-    if (button == 0)
-    {
-      strcat(QUERY, volumeUp);   // "setVolume?volume=up&step="
-    }
-    else
-    {
-      strcat(QUERY, volumeDown); // "setVolume?volume=down&step="
-    }
+    // "setVolume?volume=up&step="
+    strcat(QUERY, button == 0 ? volumeUp : volumeDown);
     strcat(QUERY, volumeStep); // nn
   }
 
   DEBUG_PRINTLN("I'm going to send: ");
   DEBUG_PRINTLN(QUERY);
-  
+
   //Send it!
   json = httpGet(QUERY);  // I don't care for whatever might have some back. If it failed, it's already been logged
   return;
@@ -332,7 +356,7 @@ void batteryTest()
 {
   uint32_t Vbatt = 0;
   for(int i = 0; i < 16; i++) {
-    Vbatt = Vbatt + analogReadMilliVolts(BATTERY_SENSE); // ADC with correction   
+    Vbatt = Vbatt + analogReadMilliVolts(BATTERY_SENSE); // ADC with correction
   }
   float Vbattf = (2.0 * Vbatt) / 16 / 1000.0;     // attenuation ratio 1/2, mV --> V
   DEBUG_PRINTLN_XY(Vbattf, 3);
@@ -353,6 +377,24 @@ void goToSleep()
   myAcc.readAndClearInterrupts();
   DEBUG_PRINTLN("Going to sleep now. Ni ni.");
   esp_deep_sleep_start();
+}
+
+// Runs on startup & each time the Zone switch is detected to have changed.
+// Populates global var's for actionButton to know if the zone needs to be turned on
+void checkStatus(bool whichZone)
+{
+  JsonDocument json;
+  char QUERY[100];
+  strcpy(QUERY, SERVERNAME);  // "http://YourYammy/YamahaExtendedControl/v1/"
+  strcat(QUERY, whichZone ? "zone2/" : "main/");
+  strcat(QUERY, getStatus); // "getStatus"
+  json = httpGet(QUERY);
+  if (json.isNull())
+  {
+    return;   // HTTP failed, or the response wasn't valid JSON
+  }
+  bool isInStandby = ((String)json["power"] == "standby");
+  if (whichZone) { zone2Standby = isInStandby; } else { mainStandby = isInStandby; }
 }
 
 //////////////////////////////////
@@ -377,14 +419,14 @@ void goToSleep()
 void setup()
 {
   Wire.begin(); // I2C for the accelerometer
-  
+
   #ifdef DEBUGMODE
     Serial.begin(115200);
     msPause(1000);                                   // IMPORTANT: remove this delay in production, otherwise it significantly slows every wake-up!
     Serial.println("");
     Serial.println("Hello. I've just booted");
   #endif
-  
+
   pinMode(LED_BUILTIN, OUTPUT); // The on-board User LED
   pinMode(PCB_LED,  OUTPUT);    // The status LED above the buttons
   pinMode(BUTTON_UP,   INPUT_PULLDOWN);
@@ -394,24 +436,41 @@ void setup()
   pinMode(ZONE_SWITCH, INPUT_PULLDOWN);
   pinMode(BATTERY_SENSE, INPUT);
 
+  lastZoneReading = digitalRead(ZONE_SWITCH);    // Initialise the current state of the Zone switch
+  zoneState = lastZoneReading;
+
   // setup sleep for GPIO - done here, before the first connectWiFi() call below, so a
   // Wi-Fi failure on first boot can still safely deep-sleep with the wake pin configured
-  esp_sleep_enable_ext0_wakeup(WAKEUP_GPIO, 1);
+  // -----------------
+  // Wake source: UP, MUTE, or the accelerometer's INT1 going HIGH will wake the ESP32.
+  // BUTTON_DOWN (GPIO3) is deliberately left out - it's one of the S3's strapping pins
+  // (JTAG source select), and holding it high across a deep-sleep wake/reset isn't
+  // something to risk without checking the datasheet's strapping table first. Waking
+  // via UP or MUTE is enough to recover from an accelerometer init failure.
+  uint64_t wakeupMask = (1ULL << BUTTON_UP) | (1ULL << BUTTON_MUTE) | (1ULL << WAKEUP_GPIO);
+  esp_sleep_enable_ext1_wakeup(wakeupMask, ESP_EXT1_WAKEUP_ANY_HIGH);
+
   rtc_gpio_pullup_dis(WAKEUP_GPIO);
   rtc_gpio_pulldown_en(WAKEUP_GPIO);
+  rtc_gpio_pullup_dis((gpio_num_t)BUTTON_UP);
+  rtc_gpio_pulldown_en((gpio_num_t)BUTTON_UP);
+  rtc_gpio_pullup_dis((gpio_num_t)BUTTON_MUTE);
+  rtc_gpio_pulldown_en((gpio_num_t)BUTTON_MUTE);
 
   // Flash LED on wakeup
   flashLed(1, 60);
 
   digitalWrite(LED_BUILTIN, LED_OFF); // Disable the on-board LED to conserve battery
-  
+
   if (myAcc.init())
   {
-    DEBUG_PRINTLN("Initialised OK");
+    DEBUG_PRINTLN("ADXL345_WE initialised OK");
   }
   else
   {
-    DEBUG_PRINTLN("Initialise FAILED");
+    DEBUG_PRINTLN("ADXL345_WE initialise FAILED");
+    flashLed(6, 80);
+    goToSleep();
   }
 
   myAcc.setLowPower(true);
@@ -428,6 +487,10 @@ void setup()
   // Connect to Wi-Fi
   connectWiFi();
 
+  // Check if the Yamaha is actually turned on. Both zones need to be tested separately
+  checkStatus(false);  // This can be bool because there are only 2 zones
+  checkStatus(true);  //
+
   startSleep = millis();    // Start/reset the sleep timer
   myAcc.readAndClearInterrupts();
 }
@@ -437,10 +500,10 @@ void loop()
   // loop runs:
   // - on power-up
   // - when the accelerometer triggers an interrupt (waking the ESP32) and then stays looping until a period of inactivity causes it to sleep
-  
+
   static bool buttonActioned[3] = {false, false, false}; // Set when this code actions a new press of the button, reset when the button is released
   static uint8_t i;                                // Used when I loop through all three buttons
-   
+
   byte intSource = myAcc.readAndClearInterrupts();
   if(myAcc.checkInterrupt(intSource, ADXL345_ACTIVITY))
   {
@@ -478,6 +541,14 @@ void loop()
     {
       buttonActioned[i] = false;
     }
+  }
+
+  readZoneSwitch();
+  if (zoneSwitchChanged)
+  {
+    checkStatus(zoneState);    // Update the relevant global var to reflect if the amp (zone) is powered on
+    zoneSwitchChanged = false;
+    startSleep = millis();    // Treat a zone change as activity, same as a button press
   }
 
   // Have it been long enough since the last reported activity?
